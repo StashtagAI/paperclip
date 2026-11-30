@@ -5,6 +5,7 @@ import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from '
 
 import { Button } from '@/components/button';
 import { DeleteButton } from '@/components/delete-button';
+import { ListTileGrid, type ListTileProps } from '@/components/list-tile';
 import { RenameForm } from '@/components/rename-form';
 import { RowLink } from '@/components/row-link';
 import { Screen } from '@/components/screen';
@@ -22,7 +23,8 @@ import { KIND_SUBTITLES, KINDS, type Kind } from '@/lib/types';
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 type GroupBy = 'type' | 'place';
-const GROUP_BY_OPTIONS: { value: GroupBy; label: string }[] = [
+type Option<T> = { value: T; label: string };
+const GROUP_BY_OPTIONS: Option<GroupBy>[] = [
   { value: 'type', label: 'By type' },
   { value: 'place', label: 'By place' },
 ];
@@ -31,10 +33,19 @@ const groupByKey = (kind: Kind) => `kind-group-by-v2:${kind}`;
 // Only kinds whose lists are tied to a place get the switch; Recipes and Do always group by type.
 const PLACE_KINDS: readonly Kind[] = ['eats', 'travel'];
 
+type ListView = 'list' | 'tiles';
+const VIEW_OPTIONS: Option<ListView>[] = [
+  { value: 'list', label: 'List' },
+  { value: 'tiles', label: 'Tiles' },
+];
+// One choice for every kind (HAN-161): someone who prefers tiles wants them everywhere.
+const VIEW_KEY = 'kind-list-view';
+
 /**
  * One top-level kind: its categories, each with its lists (e.g. Eats > Restaurants > Denver), or flipped to show
  * each place with its lists (Winter Park > Bakeries, Coffee shops) (HAN-76). By place is the default; the choice is
- * remembered per kind, and only offered for Eats and Travel.
+ * remembered per kind, and only offered for Eats and Travel. The lists show as rows or as a grid of tiles (HAN-161);
+ * that choice is remembered across kinds.
  */
 export default function KindScreen() {
   const params = useLocalSearchParams<{ kind: string }>();
@@ -42,6 +53,7 @@ export default function KindScreen() {
   const categories = useAsync(() => (kind ? fetchKind(kind) : Promise.resolve([])), [kind]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [savedGroupBy, setGroupBy] = useState<GroupBy>('place');
+  const [view, setView] = useState<ListView>('list');
   const canGroupByPlace = kind !== null && PLACE_KINDS.includes(kind);
   const groupBy = canGroupByPlace ? savedGroupBy : 'type';
   const typeSections = groupBy === 'type' ? categories.data : undefined;
@@ -56,6 +68,22 @@ export default function KindScreen() {
       .then((saved) => saved === 'type' && setGroupBy('type'))
       .catch(() => {});
   }, [kind]);
+  useEffect(() => {
+    AsyncStorage.getItem(VIEW_KEY)
+      .then((saved) => saved === 'tiles' && setView('tiles'))
+      .catch(() => {});
+  }, []);
+  const chooseView = (value: ListView) => {
+    setView(value);
+    AsyncStorage.setItem(VIEW_KEY, value).catch(() => {});
+  };
+  /** One kind's lists as rows or tiles, per the List / Tiles switch. */
+  const renderLists = (lists: (ListTileProps & { key: string })[]) =>
+    view === 'tiles' ? (
+      <ListTileGrid kind={kind!} tiles={lists} />
+    ) : (
+      lists.map(({ key, ...row }) => <RowLink key={key} {...row} />)
+    );
   const chooseGroupBy = (value: GroupBy) => {
     setGroupBy(value);
     setEditingId(null);
@@ -123,27 +151,29 @@ export default function KindScreen() {
           accessibilityLabel={`Favorites, ${favoriteCount ? plural(favoriteCount, 'item') : 'none yet'}`}
         />
       ) : null}
-      {canGroupByPlace && categories.data?.length ? <GroupByPicker value={groupBy} onChange={chooseGroupBy} /> : null}
+      {categories.data?.length ? (
+        <SegmentPicker label="Show lists as" options={VIEW_OPTIONS} value={view} onChange={chooseView} />
+      ) : null}
+      {canGroupByPlace && categories.data?.length ? (
+        <SegmentPicker label="Group lists" options={GROUP_BY_OPTIONS} value={groupBy} onChange={chooseGroupBy} />
+      ) : null}
       {places.map((place) => (
         <View key={place.key} style={styles.section}>
           <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">
             {place.name.toUpperCase()}
           </ThemedText>
-          {place.lists.map((list) => {
-            // Show the list's own name when it adds something, e.g. "Winter Park, CO" under WINTER PARK.
-            const subtitle = [list.name === place.name ? null : list.name, plural(list.itemCount, 'item')]
-              .filter(Boolean)
-              .join(' · ');
-            return (
-              <RowLink
-                key={list.id}
-                href={{ pathname: '/list/[listId]', params: { listId: list.id } }}
-                title={list.categoryName}
-                subtitle={subtitle}
-                accessibilityLabel={`${list.categoryName} in ${list.name}, ${plural(list.itemCount, 'item')}`}
-              />
-            );
-          })}
+          {renderLists(
+            place.lists.map((list) => ({
+              key: list.id,
+              href: { pathname: '/list/[listId]', params: { listId: list.id } },
+              title: list.categoryName,
+              // Show the list's own name when it adds something, e.g. "Winter Park, CO" under WINTER PARK.
+              subtitle: [list.name === place.name ? null : list.name, plural(list.itemCount, 'item')]
+                .filter(Boolean)
+                .join(' · '),
+              accessibilityLabel: `${list.categoryName} in ${list.name}, ${plural(list.itemCount, 'item')}`,
+            })),
+          )}
         </View>
       ))}
       {typeSections?.map((category) => (
@@ -176,31 +206,42 @@ export default function KindScreen() {
           ) : (
             <CategoryHeader category={category} onEdit={() => setEditingId(category.id)} />
           )}
-          {category.lists.map((list) => (
-            <RowLink
-              key={list.id}
-              href={{ pathname: '/list/[listId]', params: { listId: list.id } }}
-              title={list.name}
-              subtitle={
-                list.doneCount
-                  ? progressText(kind, list.doneCount, list.itemCount)
-                  : plural(list.itemCount, 'item')
-              }
-              progress={list.doneCount ? { done: list.doneCount, total: list.itemCount } : undefined}
-            />
-          ))}
+          {renderLists(
+            category.lists.map((list) => ({
+              key: list.id,
+              href: { pathname: '/list/[listId]', params: { listId: list.id } },
+              title: list.name,
+              subtitle: list.doneCount
+                ? progressText(kind, list.doneCount, list.itemCount)
+                : plural(list.itemCount, 'item'),
+              progress: list.doneCount ? { done: list.doneCount, total: list.itemCount } : undefined,
+            })),
+          )}
         </View>
       ))}
     </Screen>
   );
 }
 
-/** By type / By place as a radio group; the selected option has a check mark and a thicker border, not just colour. */
-function GroupByPicker({ value, onChange }: { value: GroupBy; onChange: (value: GroupBy) => void }) {
+/**
+ * List / Tiles and By type / By place as radio groups; the selected option has a check mark and a thicker border,
+ * not just colour.
+ */
+function SegmentPicker<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: Option<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
   const theme = useTheme();
   return (
-    <View accessibilityRole="radiogroup" accessibilityLabel="Group lists" style={styles.segments}>
-      {GROUP_BY_OPTIONS.map((option) => {
+    <View accessibilityRole="radiogroup" accessibilityLabel={label} style={styles.segments}>
+      {options.map((option) => {
         const selected = value === option.value;
         return (
           <Pressable
