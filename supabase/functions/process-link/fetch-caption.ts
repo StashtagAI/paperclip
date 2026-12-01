@@ -1,15 +1,21 @@
 // Link-first capture (HAN-18): read the post's caption server-side so a shared link can build a card with no extra
-// taps. TikTok: public oEmbed first (free), then Apify. Instagram: Apify only. Any failure returns ok:false and the
-// app falls back to the capture screen; it never fails the link.
-import { ALLOWED_HOSTS, type Platform, platformOf } from "./url.ts";
+// taps. TikTok: public oEmbed first (free), then Apify. Instagram: Apify only. Pinterest (HAN-165): the public pin
+// page, then the page it links to; no Apify. Any failure returns ok:false and the app falls back to the capture
+// screen; it never fails the link.
+import { platformForHost } from "../_shared/link-filter.ts";
+import { parseAllowedUrl, type Platform, platformOf } from "./url.ts";
+import { decodeEntities, type LinkedData, readSourcePage, type ResolveFn } from "./linked.ts";
 import { imageRefsFrom } from "./images.ts";
 import { type VideoRef, videoRefFrom } from "./video.ts";
 
-export type FetchVia = "tiktok_oembed" | "apify_instagram" | "apify_tiktok";
+export type FetchVia = "tiktok_oembed" | "apify_instagram" | "apify_tiktok" | "pinterest_page";
+
+/** What a pin links out to (HAN-165): the page's schema.org data and/or readable text, read once. */
+export interface PinSource { url: string; text: string; linked: LinkedData[]; ms: number }
 
 export type FetchOutcome =
-  | { ok: true; caption: string; via: FetchVia; ms: number; cost_usd: number; video?: VideoRef; images?: string[] }
-  | { ok: false; reason: string; ms: number; cost_usd: number; tried: FetchVia[]; video?: VideoRef; images?: string[] };
+  | { ok: true; caption: string; via: FetchVia; ms: number; cost_usd: number; video?: VideoRef; images?: string[]; source?: PinSource }
+  | { ok: false; reason: string; ms: number; cost_usd: number; tried: FetchVia[]; video?: VideoRef; images?: string[]; source?: PinSource };
 
 type Env = (k: string) => string | undefined;
 
@@ -30,12 +36,12 @@ const MAX_CAPTION = 20_000;
 const off = (v: string | undefined) => v != null && /^(0|false|off|no)$/i.test(v.trim());
 
 /**
- * Kill switches (Supabase secrets): LINK_FETCH_ENABLED turns all fetching off; LINK_FETCH_INSTAGRAM / LINK_FETCH_TIKTOK
- * turn one platform off. Unset means on. Instagram also needs the Apify token (see apifyToken).
+ * Kill switches (Supabase secrets): LINK_FETCH_ENABLED turns all fetching off; LINK_FETCH_INSTAGRAM / LINK_FETCH_TIKTOK /
+ * LINK_FETCH_PINTEREST turn one platform off (Pinterest's switch also stops the source-page read). Unset means on. Instagram also needs the Apify token (see apifyToken).
  */
 export function fetchDisabled(platform: Platform, env: Env): string | null {
   if (off(env("LINK_FETCH_ENABLED"))) return "disabled";
-  if (off(env(platform === "instagram" ? "LINK_FETCH_INSTAGRAM" : "LINK_FETCH_TIKTOK"))) return "disabled";
+  if (off(env(`LINK_FETCH_${platform.toUpperCase()}`))) return "disabled";
   return null;
 }
 
@@ -51,8 +57,14 @@ export function apifyToken(env: Env): string | undefined {
 
 const clean = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, MAX_CAPTION) : "");
 
-/** Short links (vm.tiktok.com/x, or tiktok.com/t/x from the share sheet) that redirect to the full video URL. */
-const isShortLink = (u: URL) => u.hostname.toLowerCase() === "vm.tiktok.com" || /^\/t\/[^/]+\/?$/.test(u.pathname);
+/**
+ * Short links that redirect to the full post URL: vm.tiktok.com/x, tiktok.com/t/x from the share sheet, and pin.it/x,
+ * which goes through api.pinterest.com/url_shortener/x/redirect/ (HAN-165).
+ */
+const isShortLink = (u: URL) => {
+  const h = u.hostname.toLowerCase();
+  return h === "vm.tiktok.com" || h === "pin.it" || (h === "api.pinterest.com" && u.pathname.startsWith("/url_shortener/")) || /^\/t\/[^/]+\/?$/.test(u.pathname);
+};
 
 /** Resolves a TikTok short link to the full video URL; oEmbed and Apify both want the full one. */
 export async function resolveShortLink(u: URL, fetchFn: typeof fetch, signal: AbortSignal): Promise<URL> {
@@ -64,7 +76,7 @@ export async function resolveShortLink(u: URL, fetchFn: typeof fetch, signal: Ab
     if (!loc) break;
     const next = new URL(loc, cur);
     // Stay on the allowlisted hosts: never follow a redirect anywhere else.
-    if (next.protocol !== "https:" || !ALLOWED_HOSTS.has(next.hostname.toLowerCase())) break;
+    if (next.protocol !== "https:" || next.port || next.username || (!platformForHost(next.hostname.toLowerCase()) && !isShortLink(next))) break;
     cur = next;
   }
   cur.search = "";
@@ -76,6 +88,77 @@ async function tiktokOembed(u: URL, fetchFn: typeof fetch, signal: AbortSignal):
   if (!r.ok) return "";
   // `title` is the caption. As of Nov 2026 TikTok often omits it, so Apify is the fallback.
   return clean(((await r.json().catch(() => ({}))) as { title?: unknown }).title);
+}
+
+const PIN_UA = "Mozilla/5.0 (compatible; StashtagBot/1.0)";
+const MAX_PIN_PAGE = 3_000_000;
+
+/**
+ * The pin page's og: tags. Pinterest renders them near the END of a ~1.4 MB page (about 1.3 MB in, after the scripts),
+ * so the page is read until the last tag we use (pinterestapp:source) has passed, capped at MAX_PIN_PAGE bytes.
+ */
+async function readPin(res: Response): Promise<string> {
+  const reader = res.body?.getReader();
+  if (!reader) return "";
+  const dec = new TextDecoder();
+  const chunks: string[] = [];
+  let n = 0, tail = "", last = false;
+  while (n < MAX_PIN_PAGE) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    n += value.length;
+    const t = dec.decode(value, { stream: true });
+    chunks.push(t);
+    if (last) break; // one more chunk, so a tag whose content comes after its name is complete
+    last = (tail + t).includes("pinterestapp:source");
+    tail = t.slice(-40);
+  }
+  await reader.cancel().catch(() => {});
+  return chunks.join("");
+}
+
+function metaTags(html: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const attr = (n: string) => m[0].match(new RegExp(`\\s${n}=(?:"([^"]*)"|'([^']*)')`, "i"));
+    const key = attr("property") ?? attr("name");
+    const val = attr("content");
+    const k = key?.[1] ?? key?.[2];
+    if (k && !(k in out)) out[k] = decodeEntities(val?.[1] ?? val?.[2] ?? "").trim();
+  }
+  return out;
+}
+
+/**
+ * Pin title and description from the public page. Pinterest appends search keywords after " | " to both ("A Simple
+ * Focaccia | The Perfect Loaf | Recipe | Small batch focaccia, …"); they are not on the pin, so they are cut: a keyword
+ * must never become an item.
+ */
+export function parsePin(html: string): { title: string; description: string; sourceUrl?: string } {
+  const m = metaTags(html);
+  const title = clean((m["og:title"] ?? "").split(" | ")[0]);
+  const d = m["og:description"] ?? "";
+  const cut = d.lastIndexOf(" | ");
+  const description = clean(cut > 0 ? d.slice(0, cut) : d);
+  return { title: title === "Pinterest" ? "" : title, description, sourceUrl: m["og:see_also"] || m["pinterestapp:source"] || undefined };
+}
+
+async function pinPage(u: URL, fetchFn: typeof fetch, signal: AbortSignal): Promise<string> {
+  let cur = u;
+  for (let i = 0; i < 3; i++) {
+    const r = await fetchFn(cur.toString(), { redirect: "manual", headers: { "user-agent": PIN_UA, accept: "text/html" }, signal });
+    if (r.status >= 300 && r.status < 400) {
+      await r.body?.cancel();
+      const loc = r.headers.get("location");
+      const next = loc ? parseAllowedUrl(new URL(loc, cur).toString()) : null;
+      if (!next || platformOf(next) !== "pinterest") return "";
+      cur = next;
+      continue;
+    }
+    if (!r.ok) { await r.body?.cancel(); return ""; }
+    return await readPin(r);
+  }
+  return "";
 }
 
 /** One synchronous actor run; returns the dataset items. Billing is capped at one result and a few cents. */
@@ -106,7 +189,7 @@ async function apifyRun(actor: Actor, input: unknown, token: string, fetchFn: ty
  * Fetches the caption for an allowlisted Instagram/TikTok link. `cost_usd` is an estimate from the actor's list price
  * (results returned x price per result), not Apify's invoice.
  */
-export async function fetchCaption(url: URL, env: Env, fetchFn: typeof fetch = fetch, timeoutMs = TIMEOUT_MS): Promise<FetchOutcome> {
+export async function fetchCaption(url: URL, env: Env, fetchFn: typeof fetch = fetch, timeoutMs = TIMEOUT_MS, resolve?: ResolveFn): Promise<FetchOutcome> {
   const t0 = Date.now();
   const platform = platformOf(url);
   const tried: FetchVia[] = [];
@@ -119,6 +202,25 @@ export async function fetchCaption(url: URL, env: Env, fetchFn: typeof fetch = f
   const signal = AbortSignal.timeout(timeoutMs);
   const token = apifyToken(env);
   try {
+    if (platform === "pinterest") {
+      // Free: the pin page is public. If it is ever blocked, an Apify pin actor is the fallback (not wired up; see docs/capture.md).
+      tried.push("pinterest_page");
+      const full = await resolveShortLink(url, fetchFn, signal);
+      const pin = parseAllowedUrl(full.toString());
+      if (!pin || platformOf(pin) !== "pinterest" || pin.hostname === "pin.it") return fail("not_a_post");
+      const { title, description, sourceUrl } = parsePin(await pinPage(pin, fetchFn, signal));
+      const caption = [title, description].filter((x, i, a) => x && a.indexOf(x) === i).join("\n");
+      // The page the pin links to usually holds the real content (recipe, guide, shop). One read, with the linked-site guards.
+      let source: PinSource | undefined;
+      if (sourceUrl) {
+        const page = await readSourcePage(sourceUrl, fetchFn, resolve, Math.min(8000, Math.max(1000, timeoutMs - (Date.now() - t0)))).catch(() => null);
+        if (page && (page.linked.length || page.text)) source = { url: page.url, text: page.text, linked: page.linked, ms: page.ms };
+      }
+      const extra = source ? { source } : {};
+      if (!caption && !source) return fail("empty_caption");
+      return { ok: true, caption, via: "pinterest_page", ms: Date.now() - t0, cost_usd: 0, ...extra };
+    }
+
     if (platform === "tiktok") {
       const full = await resolveShortLink(url, fetchFn, signal);
       tried.push("tiktok_oembed");

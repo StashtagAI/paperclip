@@ -6,6 +6,8 @@ export interface Captured {
   caption?: string;
   transcript?: string;
   ocr?: string;
+  /** Pinterest (HAN-165): text of the page the pin links to, the "source page"; caption then holds the pin description. */
+  source?: string;
 }
 
 export interface Content extends Captured {
@@ -28,6 +30,7 @@ export function buildContent(rawUrl: string, captured: unknown): Content | null 
     caption: clip(c.caption),
     transcript: clip(c.transcript),
     ocr: clip(c.ocr),
+    source: clip(c.source),
   };
-  return out.caption || out.transcript || out.ocr ? out : null;
+  return out.caption || out.transcript || out.ocr || out.source ? out : null;
 }

@@ -13,9 +13,11 @@ export interface LinkedData {
   steps?: string[];
 }
 
-const SOCIAL = /(^|\.)(instagram|tiktok|facebook|fb)\.(com|me|watch)$/i;
-const TYPES = new Set(["Recipe", "Restaurant", "CafeOrCoffeeShop", "BarOrPub", "Bakery", "FoodEstablishment", "Place", "LocalBusiness", "TouristAttraction", "Park", "Museum"]);
+const SOCIAL = /(^|\.)(instagram|tiktok|facebook|fb)\.(com|me|watch)$|(^|\.)pinterest\.[a-z.]+$|^pin\.it$/i;
+const TYPES = new Set(["Recipe", "Restaurant", "CafeOrCoffeeShop", "BarOrPub", "Bakery", "FoodEstablishment", "Place", "LocalBusiness", "TouristAttraction", "Park", "Museum", "Article", "BlogPosting", "NewsArticle", "TravelGuide"]);
 const MAX_BYTES = 1_000_000, MAX_HOPS = 3, MAX_URLS = 3, TIMEOUT_MS = 5000;
+/** Text kept from a pin's source page when it has no usable JSON-LD (HAN-165). */
+const MAX_PAGE_TEXT = 12_000;
 
 export function safePublicUrl(raw: string): URL | null {
   let u: URL;
@@ -150,27 +152,74 @@ export function parseJsonLd(html: string, url: string): LinkedData[] {
   return out;
 }
 
-export async function readLinkedSite(raw: string, fetchFn: typeof fetch = fetch, resolve?: ResolveFn): Promise<LinkedData[]> {
+/**
+ * GET one public page: https only, manual redirects re-checked per hop (scheme, host shape, DNS), size and time caps.
+ * Returns the HTML and the final URL, or null for anything that is not a readable HTML page.
+ */
+export async function fetchPage(raw: string, fetchFn: typeof fetch = fetch, resolve?: ResolveFn, timeoutMs = TIMEOUT_MS): Promise<{ html: string; url: string } | null> {
   let cur = safePublicUrl(raw);
+  const signal = AbortSignal.timeout(timeoutMs);
   for (let i = 0; cur && i <= MAX_HOPS; i++) {
     // fetch() resolves the name again itself, so a DNS-rebinding host could still answer differently; this check
     // stops names that plainly point inward, which is what a caption author can set up.
-    if (!await resolvesPublic(cur, resolve)) return [];
-    const res = await fetchFn(cur.toString(), {
-      redirect: "manual",
-      headers: { accept: "text/html" },
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    if (!await resolvesPublic(cur, resolve)) return null;
+    const res = await fetchFn(cur.toString(), { redirect: "manual", headers: { accept: "text/html" }, signal });
     if (res.status >= 300 && res.status < 400) {
       await res.body?.cancel();
       const loc = res.headers.get("location");
       cur = loc ? safePublicUrl(new URL(loc, cur).toString()) : null;
       continue;
     }
-    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) { await res.body?.cancel(); return []; }
-    return parseJsonLd(await readCapped(res), cur.toString());
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) { await res.body?.cancel(); return null; }
+    return { html: await readCapped(res), url: cur.toString() };
   }
-  return [];
+  return null;
+}
+
+export async function readLinkedSite(raw: string, fetchFn: typeof fetch = fetch, resolve?: ResolveFn): Promise<LinkedData[]> {
+  const page = await fetchPage(raw, fetchFn, resolve);
+  return page ? parseJsonLd(page.html, page.url) : [];
+}
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+export const decodeEntities = (s: string) =>
+  s.replace(/&(?:#(\d+)|#x([0-9a-f]+)|([a-z]+));/gi, (m, d, h, n) => {
+    const code = d ? Number(d) : h ? parseInt(h, 16) : NaN;
+    if (Number.isFinite(code)) { try { return String.fromCodePoint(code); } catch { return m; } }
+    return ENTITIES[String(n).toLowerCase()] ?? m;
+  });
+
+/** Readable text of a page with no structured data: headings, paragraphs and list items, nothing from scripts, nav or footers. */
+export function pageText(html: string): string {
+  const body = html
+    .replace(/<(script|style|noscript|svg|nav|header|footer|aside|form|iframe|template)\b[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
+  const out: string[] = [];
+  let n = 0;
+  for (const m of body.matchAll(/<(h[1-4]|p|li)\b[^>]*>([\s\S]*?)<\/\1\s*>/gi)) {
+    const t = decodeEntities(m[2].replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+    if (t.length < 3) continue;
+    out.push(t);
+    n += t.length + 1;
+    if (n >= MAX_PAGE_TEXT) break;
+  }
+  return out.join("\n").slice(0, MAX_PAGE_TEXT);
+}
+
+export interface SourcePage { url: string; linked: LinkedData[]; text: string; ms: number }
+
+/**
+ * The page a pin links out to (HAN-165), read once under the linked-site guards. Prefers schema.org data (Recipe,
+ * Article, a place); the page's readable text is kept only when there is none. Null when the page cannot be read.
+ */
+export async function readSourcePage(raw: string, fetchFn: typeof fetch = fetch, resolve?: ResolveFn, timeoutMs = 8000): Promise<SourcePage | null> {
+  const t0 = Date.now();
+  const page = await fetchPage(raw, fetchFn, resolve, timeoutMs);
+  if (!page) return null;
+  const linked = parseJsonLd(page.html, page.url);
+  // An Article node alone is only a headline and blurb; the body text carries the list, so keep both for those.
+  const rich = linked.some((l) => l.type !== "Article" && l.type !== "BlogPosting" && l.type !== "NewsArticle" && l.type !== "TravelGuide");
+  return { url: page.url, linked, text: rich ? "" : pageText(page.html), ms: Date.now() - t0 };
 }
 
 /** Read every linked site in the text; failures are skipped, never fatal. */

@@ -26,7 +26,10 @@ export interface SourceCache {
 export function sourceKey(url: URL): string {
   const platform = platformOf(url);
   const path = url.pathname.replace(/\/+$/, "");
-  if (platform === "instagram") {
+  if (platform === "pinterest") {
+    const m = path.match(/^\/pin\/(?:[^/]*--)?(\d+)/);
+    if (m) return `pinterest:pin:${m[1]}`; // the same pin under any country host or slug
+  } else if (platform === "instagram") {
     const m = path.match(/^(?:\/(?!share\/)[^/]+)?\/(?:p|reel|reels|tv)\/([A-Za-z0-9_-]+)/);
     if (m) return `instagram:${m[1]}`; // shortcodes are case-sensitive
   } else {
@@ -36,7 +39,7 @@ export function sourceKey(url: URL): string {
   return `${platform}:${url.hostname.replace(/^(www|m)\./, "")}${path.toLowerCase()}`;
 }
 
-const PUBLIC_RAW = ["platform", "caption", "transcript", "ocr", "linked_sites", "item_source_urls", "item_sources", "recipe_details"] as const;
+const PUBLIC_RAW = ["platform", "caption", "transcript", "ocr", "source", "linked_sites", "item_source_urls", "item_sources", "recipe_details"] as const;
 
 /** The post-derived part of a run's raw_content. Handler-added keys (list_id, already_listed, fetch, stage…) are dropped. */
 export function publicRaw(raw: Record<string, unknown>): Record<string, unknown> {

@@ -1,5 +1,5 @@
 /**
- * Link filter: only Instagram posts/reels and TikTok videos get in.
+ * Link filter: only Instagram posts/reels, TikTok videos and Pinterest pins get in.
  *
  * Security requirement (HAN-9): the host is compared *exactly* against an
  * allowlist after real URL parsing, never by substring, so
@@ -11,7 +11,7 @@
  * free of imports so it runs unchanged under Metro, Jest, Node and Deno.
  */
 
-export type Platform = 'instagram' | 'tiktok';
+export type Platform = 'instagram' | 'tiktok' | 'pinterest';
 
 export const ALLOWED_HOSTS: Readonly<Record<string, Platform>> = {
   'instagram.com': 'instagram',
@@ -20,7 +20,18 @@ export const ALLOWED_HOSTS: Readonly<Record<string, Platform>> = {
   'www.tiktok.com': 'tiktok',
   'm.tiktok.com': 'tiktok',
   'vm.tiktok.com': 'tiktok',
+  'pin.it': 'pinterest', // short links from the share sheet; process-link resolves the redirect
 };
+
+// Pinterest runs on pinterest.com, a country subdomain (uk.pinterest.com) and country domains (pinterest.co.uk). The
+// ccTLDs are listed, not pattern-matched, so a look-alike such as pinterest.xyz stays out (HAN-165).
+const PINTEREST_TLDS = 'com|co\\.uk|ca|de|fr|es|it|at|ch|cl|dk|ie|mx|nz|ph|pt|ru|se|jp|co\\.kr|com\\.au|com\\.mx';
+const PINTEREST_HOST = new RegExp(`^(?:(?:www|[a-z]{2})\\.)?pinterest\\.(?:${PINTEREST_TLDS})$`);
+
+export function platformForHost(host: string): Platform | undefined {
+  if (Object.prototype.hasOwnProperty.call(ALLOWED_HOSTS, host)) return ALLOWED_HOSTS[host];
+  return PINTEREST_HOST.test(host) ? 'pinterest' : undefined;
+}
 
 // Path shapes per platform. Anchored, so nothing can be smuggled before/after.
 const ID = '[A-Za-z0-9_-]+';
@@ -33,6 +44,11 @@ const TIKTOK_PATHS = [
   new RegExp(`^/@[A-Za-z0-9._-]+/(?:video|photo)/\\d+/?$`), // /@user/video/123
   new RegExp(`^/(?:t|v)/${ID}(?:\\.html)?/?$`), // /t/ZTabc short links
 ];
+// A pin: /pin/<id>/, /pin/<slug>--<id>/, and the /sent/ suffix the share sheet adds. Slug characters are restricted so
+// encoded control characters cannot ride along. Boards, profiles, search and /ideas/ are not pins.
+const PIN_SLUG = '(?:[A-Za-z0-9_.~-]|%(?!0|1|7[fF])[0-9A-Fa-f]{2})*';
+const PINTEREST_PATH = new RegExp(`^/pin/(?:${PIN_SLUG}--)?(\\d+)/?(?:sent/?)?$`);
+const PINTEREST_SHORT_PATH = new RegExp(`^/[A-Za-z0-9]+/?$`); // pin.it/4lGsZHB
 const TIKTOK_SHORT_PATH = new RegExp(`^/${ID}/?$`); // vm.tiktok.com/ZMabc
 
 export type LinkCheck =
@@ -42,11 +58,11 @@ export type LinkCheck =
 export type LinkRejection = 'empty' | 'invalid_url' | 'not_https' | 'host_not_allowed' | 'not_a_post';
 
 const MESSAGES: Record<LinkRejection, string> = {
-  empty: 'Paste an Instagram or TikTok link.',
+  empty: 'Paste an Instagram, TikTok or Pinterest link.',
   invalid_url: "That doesn't look like a link.",
-  not_https: 'Only secure (https) Instagram or TikTok links are supported.',
-  host_not_allowed: 'Only Instagram and TikTok links are supported.',
-  not_a_post: 'That link isn’t a post, reel or video. Open the post and use Share › Copy link.',
+  not_https: 'Only secure (https) Instagram, TikTok or Pinterest links are supported.',
+  host_not_allowed: 'Only Instagram, TikTok and Pinterest links are supported.',
+  not_a_post: 'That link isn’t a post, reel, video or pin. Open the post and use Share › Copy link.',
 };
 
 const reject = (reason: LinkRejection): LinkCheck => ({ ok: false, reason, message: MESSAGES[reason] });
@@ -81,17 +97,24 @@ export function checkUrl(candidate: string): LinkCheck {
   if (url.username || url.password || url.port) return reject('host_not_allowed');
 
   const host = url.hostname.toLowerCase();
-  const platform = Object.prototype.hasOwnProperty.call(ALLOWED_HOSTS, host) ? ALLOWED_HOSTS[host] : undefined;
+  const platform = platformForHost(host);
   if (!platform) return reject('host_not_allowed');
 
   const path = url.pathname;
   const pathOk =
     platform === 'instagram'
       ? INSTAGRAM_PATHS.some((re) => re.test(path))
-      : host === 'vm.tiktok.com'
-        ? TIKTOK_SHORT_PATH.test(path)
-        : TIKTOK_PATHS.some((re) => re.test(path));
+      : platform === 'pinterest'
+        ? host === 'pin.it'
+          ? PINTEREST_SHORT_PATH.test(path)
+          : PINTEREST_PATH.test(path)
+        : host === 'vm.tiktok.com'
+          ? TIKTOK_SHORT_PATH.test(path)
+          : TIKTOK_PATHS.some((re) => re.test(path));
   if (!pathOk) return reject('not_a_post');
+
+  // One pin, one URL: the slug and the /sent/ suffix vary by share path, the id does not.
+  if (platform === 'pinterest' && host !== 'pin.it') return { ok: true, url: `https://${host}/pin/${path.match(PINTEREST_PATH)![1]}/`, platform };
 
   // Drop tracking query (igsh, _r, …) and fragments so the same post dedupes.
   return { ok: true, url: `https://${host}${path}`, platform };

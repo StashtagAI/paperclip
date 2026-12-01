@@ -20,7 +20,7 @@ import { checkLink } from '@/lib/link-filter';
 type Feedback = { tone: 'danger' | 'success'; text: string } | null;
 
 /**
- * "Stash a link": paste an Instagram/TikTok URL (or arrive here from the share sheet with `?url=`). The link is saved
+ * "Stash a link": paste an Instagram, TikTok or Pinterest URL (or arrive here from the share sheet with `?url=`). The link is saved
  * and process-link reads the post's caption itself (HAN-18); the card screen follows it live and opens the capture
  * screen if the caption can't be read or names nothing.
  */
@@ -70,7 +70,7 @@ export default function StashScreen() {
   // One tap from "Copy link" to stashed (HAN-56): the pasted text goes in the field and is saved straight away.
   function onPaste(text: string) {
     if (saving) return;
-    if (!text.trim()) return fail('Nothing to paste. In Instagram or TikTok, tap Share › Copy link first.');
+    if (!text.trim()) return fail('Nothing to paste. In Instagram, TikTok or Pinterest, tap Share › Copy link first.');
     setInput(text.trim());
     save(text);
   }
@@ -126,7 +126,7 @@ export default function StashScreen() {
         returnKeyType="go"
         onSubmitEditing={onSubmit}
         invalid={feedback?.tone === 'danger'}
-        accessibilityLabel="Instagram or TikTok link"
+        accessibilityLabel="Instagram, TikTok or Pinterest link"
       />
       <Button title="Stash it" onPress={onSubmit} loading={saving} disabled={!input.trim()} />
       {feedback ? (
