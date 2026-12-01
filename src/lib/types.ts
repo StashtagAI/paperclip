@@ -37,6 +37,7 @@ export const DONE_LABELS: Record<Kind, string> = {
 export const PLATFORM_LABELS: Record<Platform, string> = {
   instagram: 'Instagram',
   tiktok: 'TikTok',
+  pinterest: 'Pinterest',
 };
 
 export type LinkStatus = 'pending' | 'processing' | 'done' | 'failed';

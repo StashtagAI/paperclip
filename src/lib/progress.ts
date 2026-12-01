@@ -3,7 +3,7 @@ import type { LinkDetail } from '@/lib/types';
 /** What happens to a link, in order (HAN-42). process-link names the step it's on in `links.raw_content.stage`. */
 export const STEPS = [
   { key: 'saved', label: 'Got your link', detail: '' },
-  { key: 'reading', label: 'Reading the post', detail: 'Fetching the caption from Instagram or TikTok.' },
+  { key: 'reading', label: 'Reading the post', detail: 'Fetching the caption from Instagram, TikTok or Pinterest.' },
   {
     key: 'finding',
     label: 'Finding the places, recipes and things to do',

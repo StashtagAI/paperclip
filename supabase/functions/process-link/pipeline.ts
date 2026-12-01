@@ -1,5 +1,5 @@
 import { buildContent } from "./retrieval.ts";
-import { readLinkedSites, type ResolveFn } from "./linked.ts";
+import { type LinkedData, readLinkedSites, type ResolveFn } from "./linked.ts";
 import { extract } from "./extract.ts";
 import { type LookupProvider, stubLookup } from "./lookup.ts";
 import { type SearchProvider, stubSearch } from "./search.ts";
@@ -12,6 +12,8 @@ export interface Deps {
   resolveFn?: ResolveFn;
   lookup?: LookupProvider;
   search?: SearchProvider;
+  /** Structured data already read from the pin's source page (HAN-165); read in addition to links found in the text. */
+  linked?: LinkedData[];
   /** count-only cost logging */
   log?: (msg: string) => void;
   /** stage events for the process_events table: counts, lengths and item names only */
@@ -46,14 +48,15 @@ export type Result =
 export async function processCaptured(url: string, captured: unknown, d: Deps): Promise<Result> {
   const content = buildContent(url, captured);
   if (!content) return { ok: false, error: "no_captured_text" };
-  const text = [content.caption, content.transcript, content.ocr].filter(Boolean).join("\n");
+  const text = [content.caption, content.transcript, content.ocr, content.source].filter(Boolean).join("\n");
   d.event?.("captured", true, undefined, {
     caption_chars: content.caption?.length ?? 0,
     transcript_chars: content.transcript?.length ?? 0,
     ocr_chars: content.ocr?.length ?? 0,
+    source_chars: content.source?.length ?? 0,
   });
   const t0 = Date.now();
-  const linked = await readLinkedSites(text, d.fetchFn, d.resolveFn);
+  const linked = [...(d.linked ?? []), ...await readLinkedSites(text, d.fetchFn, d.resolveFn)];
   d.event?.("linked_sites", true, Date.now() - t0, { read: linked.length, urls: linked.map((l) => l.url) });
   const ex = await extract(content, linked, d.apiKey, d.fetchFn, d.event);
   if (!ex.items.length) {
@@ -66,6 +69,7 @@ export async function processCaptured(url: string, captured: unknown, d: Deps): 
         caption: content.caption ?? null,
         transcript: content.transcript ?? null,
         ocr: content.ocr ?? null,
+        source: content.source ?? null,
         linked_sites: linked.map((l) => l.url),
         unsorted: true,
       },
@@ -128,6 +132,7 @@ export async function processCaptured(url: string, captured: unknown, d: Deps): 
       caption: content.caption ?? null,
       transcript: content.transcript ?? null,
       ocr: content.ocr ?? null,
+      source: content.source ?? null,
       linked_sites: linked.map((l) => l.url),
       item_source_urls: Object.fromEntries(ex.items.filter((i) => i.source_urls).map((i) => [i.name, i.source_urls])),
       item_sources: Object.fromEntries(ex.items.map((i) => [i.name, i.sources ?? {}])),

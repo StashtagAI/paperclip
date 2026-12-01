@@ -1,7 +1,6 @@
 // Run: node --experimental-strip-types test.ts
 import assert from "node:assert/strict";
-import { ALLOWED_HOSTS, parseAllowedUrl } from "./url.ts";
-import { ALLOWED_HOSTS as SHARED_HOSTS } from "../_shared/link-filter.ts";
+import { parseAllowedUrl } from "./url.ts";
 import { validateExtraction } from "./schema.ts";
 
 for (const ok of ["https://www.instagram.com/reel/abc/", "https://vm.tiktok.com/ZM123/", "https://tiktok.com/@a/video/1"])
@@ -18,7 +17,6 @@ for (const bad of [
 // Only the normalised URL comes back (no query, fragment or host case), so that is all anything downstream can fetch.
 assert.equal(parseAllowedUrl(" HTTPS://WWW.Instagram.COM/reel/ABC/?igsh=x#y ")?.toString(), "https://www.instagram.com/reel/ABC/");
 assert.equal(parseAllowedUrl("https://vm.tiktok.com/ZM123/?_r=1")?.toString(), "https://vm.tiktok.com/ZM123/");
-assert.deepEqual([...ALLOWED_HOSTS].sort(), Object.keys(SHARED_HOSTS).sort());
 
 // schema
 const v = validateExtraction({

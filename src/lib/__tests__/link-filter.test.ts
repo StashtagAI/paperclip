@@ -39,6 +39,55 @@ describe('checkLink: accepts Instagram and TikTok posts', () => {
   });
 });
 
+describe('checkLink: Pinterest pins (HAN-165)', () => {
+  it.each([
+    ['https://www.pinterest.com/pin/553450241712347294/', 'https://www.pinterest.com/pin/553450241712347294/'],
+    ['https://pinterest.com/pin/553450241712347294', 'https://pinterest.com/pin/553450241712347294/'],
+    ['https://www.pinterest.com/pin/a-simple-sourdough-focaccia--553450241712557240/', 'https://www.pinterest.com/pin/553450241712557240/'],
+    ['https://uk.pinterest.com/pin/36-hours-in-lisbon-portugal-57--478789004149073588/?utm_source=x', 'https://uk.pinterest.com/pin/478789004149073588/'],
+    ['https://ar.pinterest.com/pin/1080863979321690148/', 'https://ar.pinterest.com/pin/1080863979321690148/'],
+    ['https://www.pinterest.co.uk/pin/123456/sent/?invite_code=abc', 'https://www.pinterest.co.uk/pin/123456/'],
+    ['https://www.pinterest.com.au/pin/123456/', 'https://www.pinterest.com.au/pin/123456/'],
+  ])('%s', (input, url) => {
+    expect(checkLink(input)).toEqual({ ok: true, platform: 'pinterest', url });
+  });
+
+  it('accepts pin.it short links', () => {
+    expect(checkLink('https://pin.it/4lGsZHB')).toEqual({ ok: true, platform: 'pinterest', url: 'https://pin.it/4lGsZHB' });
+    expect(checkLink('Pin I liked https://pin.it/4lGsZHB')).toMatchObject({ ok: true, platform: 'pinterest' });
+  });
+
+  it('rejects boards, profiles, search and other non-pin paths', () => {
+    for (const u of [
+      'https://www.pinterest.com/',
+      'https://www.pinterest.com/someone/',
+      'https://www.pinterest.com/someone/recipes/',
+      'https://www.pinterest.com/search/pins/?q=focaccia',
+      'https://www.pinterest.com/ideas/lisbon/950504100596/',
+      'https://www.pinterest.com/pin/',
+      'https://www.pinterest.com/pin/abc/',
+      'https://www.pinterest.com/pin/123/extra/',
+      'https://www.pinterest.com/pin/slug%0d%0a--123/',
+      'https://pin.it/a/b',
+    ]) expect(checkLink(u)).toMatchObject({ ok: false, reason: 'not_a_post' });
+  });
+
+  it('rejects look-alike and other hosts', () => {
+    for (const u of [
+      'https://pinterest.com.evil.com/pin/123/',
+      'https://evilpinterest.com/pin/123/',
+      'https://api.pinterest.com/pin/123/',
+      'https://pinterest.xyz/pin/123/',
+      'https://www.pin.it/abc',
+      'https://evil.pin.it/abc',
+      'https://pin.it.evil.com/abc',
+      'https://abc.def.pinterest.com/pin/123/',
+    ]) expect(checkLink(u)).toMatchObject({ ok: false, reason: 'host_not_allowed' });
+    expect(checkLink('https://user@www.pinterest.com/pin/123/')).toMatchObject({ ok: false, reason: 'host_not_allowed' });
+    expect(checkLink('http://www.pinterest.com/pin/123/')).toMatchObject({ ok: false, reason: 'not_https' });
+  });
+});
+
 describe('checkLink: rejects everything else', () => {
   const rejects = (input: string, reason: string) => expect(checkLink(input)).toMatchObject({ ok: false, reason });
 
@@ -109,7 +158,7 @@ describe('checkLink: rejects everything else', () => {
   it('gives a human message on rejection', () => {
     const r = checkLink('https://instagram.com.evil.com/p/ABC123');
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.message).toBe('Only Instagram and TikTok links are supported.');
+    if (!r.ok) expect(r.message).toBe('Only Instagram, TikTok and Pinterest links are supported.');
   });
 });
 

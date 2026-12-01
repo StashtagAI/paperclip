@@ -45,7 +45,7 @@ export default function ShareScreen() {
         <ActivityIndicator />
       ) : (
         <>
-          <ThemedText type="subtitle">That isn’t an Instagram or TikTok post</ThemedText>
+          <ThemedText type="subtitle">That isn’t an Instagram, TikTok or Pinterest post</ThemedText>
           <ThemedText themeColor="textSecondary" numberOfLines={3}>
             {shared || 'Nothing was shared.'}
           </ThemedText>

@@ -34,7 +34,7 @@ const ERROR_COPY: Record<string, string> = {
   no_captured_text: 'No text reached the server. Add a screenshot or paste the caption.',
   no_items_found: 'No places, recipes or things to do were named in the text.',
   timeout: 'This took too long and was stopped.',
-  url_not_allowed: 'Only Instagram and TikTok links are supported.',
+  url_not_allowed: 'Only Instagram, TikTok and Pinterest links are supported.',
   [NOT_STARTED]: 'Couldn’t reach the server. Check your connection and try again.',
   // Usage limits (HAN-37)
   rate_limited: 'You’ve added a lot of links in the last hour. Try this one again in a little while.',

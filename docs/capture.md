@@ -57,11 +57,31 @@ terms-of-service risk.
 | Secret | Effect |
 | --- | --- |
 | `LINK_FETCH_ENABLED=false` | No fetching at all: every link goes straight to the capture screen. |
-| `LINK_FETCH_INSTAGRAM=false` / `LINK_FETCH_TIKTOK=false` | Turns one platform off. |
+| `LINK_FETCH_INSTAGRAM=false` / `LINK_FETCH_TIKTOK=false` / `LINK_FETCH_PINTEREST=false` | Turns one platform off. The Pinterest switch also stops the source-page read. |
 | `APIFY_TOKEN` (or `Scrapely_API_Key`, the name the board used) | The Apify API token. Required for Instagram, and for TikTok when oEmbed has no caption. Without it, both fall back to capture. `APIFY_TOKEN` wins if both are set. |
 
 `bunx supabase secrets set LINK_FETCH_ENABLED=false` (or the dashboard: Edge Functions › Secrets) takes effect on the
 next call, with no redeploy.
+
+**Pinterest (HAN-165).** `pinterest.com` (and country subdomains such as `uk.pinterest.com`, country domains such as
+`pinterest.co.uk`) pin paths and `pin.it` short links are accepted; boards, profiles and search are not. Pins are
+normalised to `https://<host>/pin/<id>/` so one pin dedupes however it was shared. `fetch_caption` (via `pinterest_page`, $0, no Apify):
+
+1. `pin.it/x` → `api.pinterest.com/url_shortener/x/redirect/` → the pin; any other landing is refused (`not_a_post`).
+2. GET the pin page (plain fetch, no login). `og:title` and `og:description` are the **pin description**; the text after
+   Pinterest's ` | ` (search keywords) is dropped. `og:see_also` is the outbound link. The og tags sit about 1.3 MB into a
+   1.4 MB page, so the page is read up to a 3 MB cap, stopping after the last tag.
+3. The outbound link is read **once** with the linked-site guards (https, no IP literals or internal names, DNS must be
+   public on every hop, 3 redirects, 1 MB, 8 s). Schema.org data (`Recipe`, `Article`, places) is passed to extraction as
+   `<linked_site>`; with no data, or only an `Article`, the page's headings, paragraphs and list items (12,000 characters) go in as the **source
+   page**. Extraction sees them tagged `pin description:` and `source page:`; `raw_content` keeps `caption` and `source`.
+4. A failed or blocked source page does not fail the pin: the pin description alone is extracted, and a description
+   that names nothing (a generic title) goes to **Add what the post says**. `process_events` `fetch_caption` detail adds
+   `source_url`, `source_chars`, `source_linked`, `source_ms`.
+
+No Apify fallback is wired up: direct fetch returned 200 for every pin tried (see HAN-165). If Pinterest starts blocking it,
+add an Apify pin actor (confirm the current price and input schema first; HAN-164 lists `epctex/pinterest-scraper` and
+`cirkit/pinterest-pins-scraper`).
 
 **Cost and time per fetch** are written to `process_events` (stage `fetch_caption`: `ms`, `ok`, `detail.via`,
 `detail.cost_usd`, `detail.reason`, `detail.tried`) and to the function log, and on success also to

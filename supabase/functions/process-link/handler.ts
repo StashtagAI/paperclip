@@ -15,6 +15,7 @@ import { findByName, splitNew } from "./merge.ts";
 import { groupRecipes } from "./recipe-groups.ts";
 import { groupShop } from "./shop-groups.ts";
 import { MODEL } from "./extract.ts";
+import type { LinkedData, ResolveFn } from "./linked.ts";
 import { readImages, storedImageRefs } from "./images.ts";
 import { videoReader, type VideoReader, type VideoRef } from "./video.ts";
 import { book, bookVideo, costDetail, limitsFromEnv, type Meter, meteredFetch, newMeter } from "./quota.ts";
@@ -33,6 +34,8 @@ export interface HandlerDeps {
   env: (k: string) => string | undefined;
   /** outbound HTTP (caption fetch, model, linked sites, lookups); tests pass a mock */
   fetchFn?: typeof fetch;
+  /** DNS resolver for linked sites and a pin's source page (tests); defaults to Deno.resolveDns */
+  resolveFn?: ResolveFn;
 }
 
 interface Run { meter: Meter; record: (() => Promise<void>) | null }
@@ -59,7 +62,7 @@ async function sendAlert(env: HandlerDeps["env"], fetchFn: typeof fetch, kind: s
   } catch { /* alerting is best-effort */ }
 }
 
-async function handleRun(req: Request, { db, env, fetchFn = fetch }: HandlerDeps, run: Run): Promise<Response> {
+async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: HandlerDeps, run: Run): Promise<Response> {
   const { link_id, captured: sent } = await req.json().catch(() => ({}));
   if (typeof link_id !== "string" || !UUID.test(link_id)) return json({ error: "link_id required" }, 400);
 
@@ -186,13 +189,15 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch }: HandlerDeps
   let captured = sent;
   let fetched: Record<string, unknown> | null = null;
   let video: VideoRef | undefined;
+  let pinLinked: LinkedData[] = [];
   if (hit) {
     fetched = { via: "source_cache", ms: 0, cost_usd: 0 };
   } else if (fetching) {
-    const f = await fetchCaption(postUrl, env, paidFetch);
+    const f = await fetchCaption(postUrl, env, paidFetch, undefined, resolveFn);
     book(meter, f.cost_usd);
     video = f.video;
-    const detail = { platform: platformOf(postUrl), cost_usd: f.cost_usd, ...(f.ok ? { via: f.via, caption_chars: f.caption.length } : { reason: f.reason, tried: f.tried }), has_video: !!f.video };
+    const detail = { platform: platformOf(postUrl), cost_usd: f.cost_usd, ...(f.ok ? { via: f.via, caption_chars: f.caption.length } : { reason: f.reason, tried: f.tried }), has_video: !!f.video,
+      ...(platformOf(postUrl) === "pinterest" ? { source_url: f.source?.url ?? null, source_chars: f.source?.text.length ?? 0, source_linked: f.source?.linked.length ?? 0, source_ms: f.source?.ms ?? null } : {}) };
     await event("fetch_caption", f.ok, f.ms, detail);
     console.log(`[process-link] fetch_caption ${JSON.stringify({ ok: f.ok, ms: f.ms, ...detail })}`);
     // Photo/carousel post (HAN-126): the pictures hold the list, so the phone reads them first (on-device OCR), and a
@@ -202,7 +207,8 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch }: HandlerDeps
     }
     if (!f.ok && !(f.reason === "empty_caption" && f.video)) return await needsCapture(f.reason, { ms: f.ms, cost_usd: f.cost_usd, tried: f.tried });
     fetched = { via: f.ok ? f.via : "apify_instagram", ms: f.ms, cost_usd: f.cost_usd };
-    captured = f.ok ? { caption: f.caption } : {};
+    captured = f.ok ? { caption: f.caption, ...(f.source?.text ? { source: f.source.text } : {}) } : {};
+    pinLinked = f.source?.linked ?? [];
   }
 
   if (wantImages) {
@@ -263,7 +269,7 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch }: HandlerDeps
   const sBase = searchFromEnv(env, paidFetch);
   const base = lookupFromEnv(env, paidFetch);
   try {
-    const pdeps = { apiKey: env("ANTHROPIC_API_KEY")!, fetchFn: paidFetch, lookup: base === stubLookup ? base : cachedLookup(base, cache), search: sBase === stubSearch ? sBase : cachedSearch(sBase, sCache), log: (m) => console.log(`[process-link] ${m}`), event: sink, deadline: t00 + 110_000 };
+    const pdeps = { apiKey: env("ANTHROPIC_API_KEY")!, fetchFn: paidFetch, lookup: base === stubLookup ? base : cachedLookup(base, cache), search: sBase === stubSearch ? sBase : cachedSearch(sBase, sCache), linked: pinLinked, resolveFn, log: (m) => console.log(`[process-link] ${m}`), event: sink, deadline: t00 + 110_000 };
     let r: Result = hit ? { ok: true, extraction: hit.extraction, raw_content: { ...hit.raw_content } } : await processCaptured(link.url, captured, pdeps);
     // Caption (or transcript) named nothing: try the next, dearer video stage once, then re-extract.
     while (fetching && !hit && r.ok && "unsorted" in r && video) {
