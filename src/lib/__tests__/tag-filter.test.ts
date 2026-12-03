@@ -1,4 +1,4 @@
-import { filterByTag, itemTags, normalizeTag, tagCounts } from '@/lib/tag-filter';
+import { chipsThatFit, filterByTag, itemTags, lineCount, normalizeTag, tagCounts } from '@/lib/tag-filter';
 
 const sushi = { id: 'a', tags: [], link: { tags: ['sushi', 'omakase'] } };
 const ramen = { id: 'b', tags: ['#Ramen'], link: { tags: ['noodles'] } };
@@ -38,5 +38,36 @@ describe('tagCounts', () => {
       { tag: 'sushi', count: 2 },
       { tag: 'noodles', count: 1 },
     ]);
+  });
+});
+
+describe('lineCount', () => {
+  it('wraps like a flex-wrap row', () => {
+    expect(lineCount([], 100, 8)).toBe(0);
+    expect(lineCount([46, 46], 100, 8)).toBe(1);
+    expect(lineCount([46, 47], 100, 8)).toBe(2);
+    expect(lineCount([46, 46, 46], 100, 8)).toBe(2);
+  });
+
+  it('caps a chip wider than the row at one line', () => {
+    expect(lineCount([300, 300], 100, 8)).toBe(2);
+  });
+});
+
+describe('chipsThatFit', () => {
+  it('shows every chip when they fit in the lines', () => {
+    expect(chipsThatFit([40, 40, 40, 40], 30, 100, 8, 2)).toBe(4);
+  });
+
+  it('leaves room for the +N more chip on the last line', () => {
+    // Two 40s per line: 40 + 8 + 40 = 88. Line 2 holds one chip and the 30-wide "+N more".
+    expect(chipsThatFit([40, 40, 40, 40, 40], 30, 100, 8, 2)).toBe(3);
+    expect(chipsThatFit([40, 40, 40, 40, 40], 50, 100, 8, 2)).toBe(3);
+    expect(chipsThatFit([40, 40, 40, 40, 40], 60, 100, 8, 2)).toBe(2);
+  });
+
+  it('shows at least the more chip when chips are full width', () => {
+    expect(chipsThatFit([100, 100, 100], 30, 100, 8, 2)).toBe(1);
+    expect(chipsThatFit([100, 100, 100], 30, 100, 8, 1)).toBe(0);
   });
 });
