@@ -36,3 +36,30 @@ export function tagCounts(listTags: string[], items: TaggedItem[]): { tag: strin
   }
   return out.sort((a, b) => b.count - a.count);
 }
+
+/** How many lines `widths` take when they wrap like a flex-wrap row `lineWidth` wide with `gap` between items. */
+export function lineCount(widths: number[], lineWidth: number, gap: number): number {
+  let lines = 0;
+  let used = 0;
+  for (const raw of widths) {
+    const w = Math.min(raw, lineWidth);
+    // Half a point of slack: measured widths are fractional and rounding shouldn't push a chip to the next line.
+    if (lines && used + gap + w <= lineWidth + 0.5) used += gap + w;
+    else {
+      lines += 1;
+      used = w;
+    }
+  }
+  return lines;
+}
+
+/**
+ * How many leading chips to show so they and a trailing "+N more" chip fit in `maxLines` (HAN-180), or all of them
+ * when they fit without it.
+ */
+export function chipsThatFit(widths: number[], moreWidth: number, lineWidth: number, gap: number, maxLines: number): number {
+  if (lineCount(widths, lineWidth, gap) <= maxLines) return widths.length;
+  let shown = widths.length - 1;
+  while (shown > 0 && lineCount([...widths.slice(0, shown), moreWidth], lineWidth, gap) > maxLines) shown -= 1;
+  return shown;
+}

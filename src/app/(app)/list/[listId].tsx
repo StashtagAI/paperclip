@@ -2,7 +2,16 @@ import * as Clipboard from 'expo-clipboard';
 import { router, Stack, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Platform, Pressable, StyleSheet, View, type ScrollViewInstance } from 'react-native';
+import {
+  AccessibilityInfo,
+  ActivityIndicator,
+  Platform,
+  Pressable,
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type ScrollViewInstance,
+} from 'react-native';
 
 import { Button } from '@/components/button';
 import { CheckRow } from '@/components/check-row';
@@ -52,7 +61,7 @@ import { provenanceOf, type ItemSources } from '@/lib/provenance';
 import { openShareSheet, shareMessage, shareUrl } from '@/lib/share';
 import { recipesLabel } from '@/lib/shopping-list';
 import { toggleRecipe, useShoppingSelection } from '@/lib/shopping-selection';
-import { filterByTag, tagCounts } from '@/lib/tag-filter';
+import { chipsThatFit, filterByTag, tagCounts } from '@/lib/tag-filter';
 import { DONE_LABELS, type ItemRow, type Kind } from '@/lib/types';
 
 /** Kinds whose items are places: their lists get a map and directions (HAN-24). */
@@ -769,14 +778,65 @@ type TagsProps = {
   onPick: (tag: string | null) => void;
 };
 
-/** The list's #tags as toggles (HAN-79): one at a time; tapping the picked one, or Show all, clears it. */
+/** Collapsed, the tags take at most this many lines, then a "+N more" chip (HAN-180). */
+const TAG_LINES = 2;
+
+/**
+ * The list's #tags as toggles (HAN-79): one at a time; tapping the picked one, or Show all, clears it. Collapsed, they
+ * stop at two lines with "+N more" to show the rest (HAN-180). An invisible copy of every chip measures their widths
+ * at the current width and text size, and the row shows as many as fit.
+ */
 function Tags({ kind, tags, active, total, onPick }: TagsProps) {
   const theme = useTheme();
   const activeCount = tags.find((t) => t.tag === active)?.count ?? 0;
+  const [expanded, setExpanded] = useState(false);
+  const [rowWidth, setRowWidth] = useState(0);
+  const [moreWidth, setMoreWidth] = useState(0);
+  const [widths, setWidths] = useState<Record<string, number>>({});
+  const measure = (tag: string) => (e: LayoutChangeEvent) => {
+    const w = e.nativeEvent.layout.width;
+    setWidths((prev) => (prev[tag] === w ? prev : { ...prev, [tag]: w }));
+  };
+  const measured = rowWidth > 0 && moreWidth > 0 && tags.every((t) => widths[t.tag] != null);
+  const fitting = (list: typeof tags) =>
+    measured ? chipsThatFit(list.map((t) => widths[t.tag]), moreWidth, rowWidth, Spacing.two, TAG_LINES) : 0;
+
+  // A picked tag that wouldn't fit moves to the front while collapsed, so it stays in view.
+  let ordered = tags;
+  let fit = fitting(tags);
+  const activeAt = tags.findIndex((t) => t.tag === active);
+  if (measured && activeAt >= fit) {
+    ordered = [tags[activeAt], ...tags.filter((_, i) => i !== activeAt)];
+    fit = fitting(ordered);
+  }
+  const hidden = measured ? ordered.length - fit : 0;
+  const shown = expanded ? tags : ordered.slice(0, fit);
+
+  const toggle = () => {
+    setExpanded(!expanded);
+    announce(expanded ? 'Showing fewer tags.' : `Showing all ${tags.length} tags.`);
+  };
+
   return (
     <View style={styles.tagFilter}>
+      <View
+        style={styles.tagMeasure}
+        onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}
+        pointerEvents="none"
+        aria-hidden
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants">
+        {tags.map(({ tag }) => (
+          <View key={tag} style={styles.tagMeasureChip} onLayout={measure(tag)}>
+            <TagChip kind={kind} tag={tag} selected={tag === active} measureOnly />
+          </View>
+        ))}
+        <View style={styles.tagMeasureChip} onLayout={(e) => setMoreWidth(e.nativeEvent.layout.width)}>
+          <TagChip kind={kind} tag="" text={`+${tags.length} more`} measureOnly />
+        </View>
+      </View>
       <View style={styles.tags} accessibilityRole="toolbar" accessibilityLabel="Filter by tag">
-        {tags.map(({ tag, count }) => (
+        {shown.map(({ tag, count }) => (
           <TagChip
             key={tag}
             kind={kind}
@@ -789,6 +849,19 @@ function Tags({ kind, tags, active, total, onPick }: TagsProps) {
             }
           />
         ))}
+        {hidden > 0 ? (
+          // Last in the row either way, under one key, so it keeps focus when it flips between the two.
+          <TagChip
+            key="toggle"
+            kind={kind}
+            tag=""
+            text={expanded ? 'Show less' : `+${hidden} more`}
+            expanded={expanded}
+            onPress={toggle}
+            accessibilityLabel={expanded ? 'Show less' : `+${hidden} more tags`}
+            accessibilityHint={expanded ? `Shows only the first ${TAG_LINES} lines of tags` : 'Shows every tag'}
+          />
+        ) : null}
       </View>
       {active ? (
         <View style={styles.tagStatus}>
@@ -826,6 +899,9 @@ const styles = StyleSheet.create({
   tagFilter: { gap: Spacing.one },
   // Rows sit 16 apart so each chip's 44pt hit area doesn't overlap the next row's.
   tags: { flexDirection: 'row', flexWrap: 'wrap', columnGap: Spacing.two, rowGap: Spacing.three },
+  // The invisible copy of the chips: as wide as the row, but zero height so it takes no space or scroll area.
+  tagMeasure: { position: 'absolute', left: 0, right: 0, top: 0, height: 0, overflow: 'hidden', opacity: 0 },
+  tagMeasureChip: { alignSelf: 'flex-start', maxWidth: '100%' },
   // The status and Show all side by side; Show all wraps below at large text sizes.
   tagStatus: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: Spacing.three },
   grow: { flexShrink: 1 },
