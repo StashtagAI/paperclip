@@ -6,6 +6,7 @@ import { AccessibilityInfo, ActivityIndicator, Animated, type HostInstance, Link
 import { Button } from '@/components/button';
 import { ProgressSteps } from '@/components/progress-steps';
 import { Screen } from '@/components/screen';
+import { SharePostPanel } from '@/components/share-post';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
 import { Radius, Spacing } from '@/constants/theme';
@@ -284,6 +285,7 @@ export default function CardScreen() {
         </ThemedText>
       ) : null}
       {link?.status === 'done' ? <Feedback linkId={linkId} /> : null}
+      {link?.status === 'done' ? <SharePostPanel linkId={linkId} title={first?.name ?? null} /> : null}
       {link ? <DeleteStash linkId={linkId} itemCount={items?.length ?? 0} /> : null}
     </Screen>
   );

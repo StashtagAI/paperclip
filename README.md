@@ -236,7 +236,8 @@ starts loading from a new origin, add it to the CSP. CI runs `scripts/check-web-
 also fails if an inline script isn't allowed by its hash. CI also scans for secrets (gitleaks) and vulnerable
 dependencies (dependency review on PRs, `npm audit --audit-level=high`).
 
-Shared lists (HAN-50) open at `/s/<token>`, so the web host must serve `index.html` for unknown paths (SPA fallback).
+Shared lists (HAN-50) open at `/s/<token>` and shared posts (HAN-174) at `/p/<token>`, so the web host must serve
+`index.html` for unknown paths (SPA fallback).
 Set `EXPO_PUBLIC_WEB_URL` to that host so links shared from a phone open for friends without the app.
 
 Share sheet, OCR and transcription use native modules (`expo-share-intent`, `expo-text-extractor`, `whisper.rn`, the

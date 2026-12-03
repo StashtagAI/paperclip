@@ -23,6 +23,7 @@ import {
   type RawContent,
   type ReportReason,
   type SharedList,
+  type SharedPost,
 } from '@/lib/types';
 
 export type KindList = ListRow & { itemCount: number; doneCount: number; favoriteCount: number };
@@ -707,6 +708,59 @@ export async function addSharedList(token: string): Promise<{ list_id: string; a
   const { data, error } = await supabase.rpc('add_shared_list', { p_token: token });
   if (error) throw error.code === 'P0002' ? new Error('This list is no longer shared.') : error;
   return data as { list_id: string; added: number; own: boolean };
+}
+
+/** The share token for one of the user's posts, or null if its link is off (HAN-174). */
+export async function fetchPostShare(linkId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('post_shares')
+    .select('token')
+    .eq('link_id', linkId)
+    .maybeSingle<{ token: string }>();
+  if (error) throw error;
+  return data?.token ?? null;
+}
+
+/** Turns a post's share link on, or returns the one it has. The database picks the token. */
+export async function sharePost(linkId: string): Promise<string> {
+  const { data, error } = await supabase.from('post_shares').insert({ link_id: linkId }).select('token').single<{ token: string }>();
+  if (!error) return data.token;
+  if (error.code !== '23505') throw error;
+  const existing = await fetchPostShare(linkId);
+  if (!existing) throw error;
+  return existing;
+}
+
+/** Turns a post's share link off: the link stops working, and turning it on again makes a new one. */
+export async function stopSharingPost(linkId: string): Promise<void> {
+  const { error } = await supabase.from('post_shares').delete().eq('link_id', linkId);
+  if (error) throw error;
+}
+
+/**
+ * A shared post by its token, signed in or out; null when the link is mistyped, turned off, or the post was deleted
+ * (the database answers the same for all three).
+ */
+export async function fetchSharedPost(token: string): Promise<SharedPost | null> {
+  const { data, error } = await supabase.rpc('get_shared_post', { p_token: token });
+  if (error) throw error;
+  return (data as SharedPost | null) ?? null;
+}
+
+export type StashSharedPostResult = {
+  /** The signed-in user's stash of the post: the new copy, or the one they already had. */
+  link_id: string;
+  list_id: string | null;
+  added: number;
+  own: boolean;
+  already: boolean;
+};
+
+/** Copies a shared post into the user's stash under `kind`. `already` when they'd stashed it before; nothing is copied. */
+export async function stashSharedPost(token: string, kind: Kind): Promise<StashSharedPostResult> {
+  const { data, error } = await supabase.rpc('stash_shared_post', { p_token: token, p_kind: kind });
+  if (error) throw error.code === 'P0002' ? new Error('This link is no longer available.') : error;
+  return data as StashSharedPostResult;
 }
 
 /** A list someone shared with the signed-in user (HAN-71). `seen_at` is null until the new-share popup has shown it. */

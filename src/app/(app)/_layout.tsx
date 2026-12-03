@@ -9,7 +9,7 @@ import { NewSharePrompt } from '@/components/new-share-prompt';
 import { Tutorial } from '@/components/tutorial';
 import { useNudges } from '@/hooks/use-nudges';
 import { useTheme } from '@/hooks/use-theme';
-import { pendingShare } from '@/lib/share';
+import { pendingShare, pendingSharedPost } from '@/lib/share';
 import { resetSharedWithMe } from '@/lib/shared-with-me';
 import { KIND_LABELS, KINDS, type Kind } from '@/lib/types';
 
@@ -32,6 +32,12 @@ export default function AppLayout() {
   useEffect(() => {
     pendingShare.take().then((token) => {
       if (token) router.push({ pathname: '/s/[token]', params: { token } });
+    });
+  }, []);
+  // Same for a shared post after "Stash it" (HAN-174): back to it, at the category step.
+  useEffect(() => {
+    pendingSharedPost.take().then((token) => {
+      if (token) router.push({ pathname: '/p/[token]', params: { token, stash: '1' } });
     });
   }, []);
   // Signing out unmounts this group; the next account mustn't see these shares.

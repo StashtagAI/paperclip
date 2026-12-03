@@ -19,6 +19,7 @@ import { PlaceMap } from '@/components/place-map';
 import { ProgressBar } from '@/components/progress-bar';
 import { MoveForm } from '@/components/move-form';
 import { Screen } from '@/components/screen';
+import { sendPostLink } from '@/components/share-post';
 import { BuyButtons } from '@/components/shop-buttons';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
@@ -435,6 +436,21 @@ function ItemCard({
     }
   }
 
+  // Share the post this item came from (HAN-174); the card has the controls to turn its link off.
+  async function sharePost() {
+    if (!item.link_id) return;
+    setError(null);
+    try {
+      const message = await sendPostLink(item.link_id, item.name);
+      setNotice(message);
+      if (message) announce(message);
+    } catch (e) {
+      const message = `Couldn’t share: ${(e as Error).message}`;
+      setError(message);
+      announce(message);
+    }
+  }
+
   const toggle = () => {
     if (!recipe) return;
     toggleRecipe(item.id);
@@ -530,6 +546,14 @@ function ItemCard({
             label="Post"
             onPress={() => router.push({ pathname: '/card/[linkId]', params: { linkId: item.link_id! } })}
             accessibilityLabel={`Source post for ${item.name}`}
+          />
+        ) : null}
+        {item.link_id ? (
+          <Chiclet
+            icon={{ ios: 'square.and.arrow.up', android: 'share', web: 'share' }}
+            onPress={sharePost}
+            accessibilityLabel={`Share the post for ${item.name}`}
+            accessibilityHint="Opens the share sheet with a link to the post"
           />
         ) : null}
         <Chiclet

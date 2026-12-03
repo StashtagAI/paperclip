@@ -103,6 +103,8 @@ function RootStack() {
         <Stack.Screen name="auth/callback" />
         {/* A friend's shared list opens signed in or out (HAN-50). */}
         <Stack.Screen name="s/[token]" />
+        {/* So does a shared post, for anyone with the link (HAN-174). */}
+        <Stack.Screen name="p/[token]" />
       </Stack>
     </View>
   );

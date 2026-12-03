@@ -8,9 +8,18 @@ import { Platform, Share } from 'react-native';
  * EXPO_PUBLIC_WEB_URL is set (opens for anyone), else the app's scheme (opens only where Stashtag is installed).
  */
 export function shareUrl(token: string, webUrl = process.env.EXPO_PUBLIC_WEB_URL): string {
-  if (Platform.OS === 'web' && typeof window !== 'undefined') return `${window.location.origin}/s/${token}`;
-  if (webUrl) return `${webUrl.replace(/\/+$/, '')}/s/${token}`;
-  return Linking.createURL(`s/${token}`);
+  return linkTo(`s/${token}`, webUrl);
+}
+
+/** Link to one shared post (HAN-174), built the same way as a list's: `/p/<token>`. */
+export function postShareUrl(token: string, webUrl = process.env.EXPO_PUBLIC_WEB_URL): string {
+  return linkTo(`p/${token}`, webUrl);
+}
+
+function linkTo(path: string, webUrl: string | undefined): string {
+  if (Platform.OS === 'web' && typeof window !== 'undefined') return `${window.location.origin}/${path}`;
+  if (webUrl) return `${webUrl.replace(/\/+$/, '')}/${path}`;
+  return Linking.createURL(path);
 }
 
 /**
@@ -19,6 +28,11 @@ export function shareUrl(token: string, webUrl = process.env.EXPO_PUBLIC_WEB_URL
  */
 export function shareMessage(category: string, list: string, url: string): string {
   return `${category} › ${list} on Stashtag: ${url}`;
+}
+
+/** The text sent with a shared post: what it's about (its first item, if any) and the link. */
+export function postShareMessage(title: string | null, url: string): string {
+  return title ? `${title} on Stashtag: ${url}` : `A post on Stashtag: ${url}`;
 }
 
 /**
@@ -49,6 +63,19 @@ export const pendingShare = {
   async take(): Promise<string | null> {
     const token = await AsyncStorage.getItem(PENDING_KEY);
     if (token) await AsyncStorage.removeItem(PENDING_KEY);
+    return token;
+  },
+};
+
+const PENDING_POST_KEY = 'stashtag.pendingSharedPost';
+
+/** A shared post someone tapped Stash it on before signing in (HAN-174), so the app can reopen it afterwards. */
+export const pendingSharedPost = {
+  set: (token: string) => AsyncStorage.setItem(PENDING_POST_KEY, token),
+  /** Returns the saved token once, clearing it. */
+  async take(): Promise<string | null> {
+    const token = await AsyncStorage.getItem(PENDING_POST_KEY);
+    if (token) await AsyncStorage.removeItem(PENDING_POST_KEY);
     return token;
   },
 };
