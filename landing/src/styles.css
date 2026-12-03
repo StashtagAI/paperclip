@@ -249,6 +249,12 @@ a.store:hover {
   text-decoration: underline;
 }
 
+/* The second button on a shared-link page: same size, page colours, so "Open in" reads as the main action */
+.store-outline {
+  background: transparent;
+  color: var(--text);
+}
+
 .store-small {
   font-size: 0.8125rem;
 }

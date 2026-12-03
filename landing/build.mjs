@@ -519,6 +519,35 @@ if (waitlistOn) {
   );
 }
 for (const p of content.legalPages) write(`${p.slug}/index.html`, legalPage(p));
+// Shared links (HAN-178). _redirects serves these for every /p/<token> and /s/<token>, so a link opens here when the
+// app isn't installed. platform.js points "Open in" at the token's in-app route; without it, the app's home screen.
+const appScheme = JSON.parse(readFileSync(join(root, '..', 'app.json'), 'utf8')).expo.scheme;
+for (const kind of ['p', 's']) {
+  const s = content.sharedLinks;
+  const getApp = [ios && storeButton(ios, 'ios', 'App Store'), android && storeButton(android, 'android', 'Google Play')]
+    .filter(Boolean)
+    .concat(waitlistOn ? [`<li><a class="store store-outline" href="/#waitlist"><span class="store-small">${esc(s.getApp)}</span> <span class="store-name">${esc(s.getAppName)}</span></a></li>`] : []);
+  write(
+    `${kind}/index.html`,
+    page({
+      path: `${kind}/`,
+      title: `${s[kind].title} | ${config.name}`,
+      description: s[kind].text,
+      main: `      <section class="section">
+        <div class="wrap narrow">
+          <h1>${esc(s[kind].title)}</h1>
+          <p>${esc(s[kind].text)}</p>
+          <ul class="stores">
+            <li><a class="store" href="${esc(appScheme)}://" data-open-app><span class="store-name">${esc(s.open)}</span></a></li>
+            ${getApp.join('\n            ')}
+          </ul>
+        </div>
+      </section>`,
+      script: true,
+      index: false,
+    }),
+  );
+}
 write(
   '404.html',
   page({

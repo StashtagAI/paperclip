@@ -1,0 +1,10 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ai.stashtag.app",
+      "sha256_cert_fingerprints": ["EF:1B:F3:C3:CA:D4:C8:83:B4:06:EB:5B:E9:6A:BC:99:D0:23:58:3F:AF:2E:35:22:D1:39:CD:F7:0E:E2:A5:B6"]
+    }
+  }
+]

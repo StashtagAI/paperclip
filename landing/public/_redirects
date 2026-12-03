@@ -1,0 +1,4 @@
+# Shared links (HAN-178): every stashtag.ai/p/<token> and /s/<token> serves the one "open in the app" page, with no
+# redirect, so the URL keeps its token for platform.js. Where the app is installed, iOS and Android open it instead.
+/p/:token /p/ 200
+/s/:token /s/ 200

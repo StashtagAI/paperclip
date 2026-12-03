@@ -236,9 +236,15 @@ starts loading from a new origin, add it to the CSP. CI runs `scripts/check-web-
 also fails if an inline script isn't allowed by its hash. CI also scans for secrets (gitleaks) and vulnerable
 dependencies (dependency review on PRs, `npm audit --audit-level=high`).
 
-Shared lists (HAN-50) open at `/s/<token>` and shared posts (HAN-174) at `/p/<token>`, so the web host must serve
-`index.html` for unknown paths (SPA fallback).
-Set `EXPO_PUBLIC_WEB_URL` to that host so links shared from a phone open for friends without the app.
+Shared lists (HAN-50) open at `/s/<token>` and shared posts (HAN-174) at `/p/<token>`. Links made in the app point at
+`https://stashtag.ai` (`SHARE_ORIGIN` in `src/lib/share.ts`), the landing site, not the web app (HAN-178). Where the
+app is installed they open it: `app.json` claims `https://stashtag.ai/p/*` and `/s/*` (`ios.associatedDomains`, and an
+`android.intentFilters` entry with `autoVerify`), and the landing site proves it with
+`landing/public/.well-known/apple-app-site-association` (Team ID + bundle ID) and `assetlinks.json` (package + SHA-256 of
+the Android signing cert: `npx eas-cli@latest credentials -p android`, plus the Play App Signing key from Play Console ›
+App integrity once the app is on Play). Anyone else gets a page offering "Open in StashtagAI" and the app; it shows
+nothing from the post or list. `src/lib/__tests__/app-links.test.ts` keeps app.json, the share links and the two files
+in step. Changing the host or paths needs a new native build. Deploy and checks: `landing/README.md` › Shared links.
 
 Share sheet, OCR and transcription use native modules (`expo-share-intent`, `expo-text-extractor`, `whisper.rn`, the
 local `modules/media-extract`), so they need a development build. They don't work in Expo Go. Flow and package choices:
