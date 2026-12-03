@@ -240,6 +240,13 @@ Shared lists (HAN-50) open at `/s/<token>` and shared posts (HAN-174) at `/p/<to
 `index.html` for unknown paths (SPA fallback).
 Set `EXPO_PUBLIC_WEB_URL` to that host so links shared from a phone open for friends without the app.
 
+Where the app is installed, those links open it instead (HAN-178): `app.json` claims `https://app.stashtag.ai/p/*` and
+`/s/*` (`ios.associatedDomains`, and an `android.intentFilters` entry with `autoVerify`), and the web deploy proves it
+with `public/.well-known/apple-app-site-association` (Team ID + bundle ID) and `public/.well-known/assetlinks.json`
+(package + SHA-256 of the Android signing cert: `npx eas-cli@latest credentials -p android`, plus the Play App Signing
+key from Play Console › App integrity once the app is on Play). `src/lib/__tests__/app-links.test.ts` keeps the two in
+step. The host must serve both files over https with no redirect. Changing the host or paths needs a new native build.
+
 Share sheet, OCR and transcription use native modules (`expo-share-intent`, `expo-text-extractor`, `whisper.rn`, the
 local `modules/media-extract`), so they need a development build. They don't work in Expo Go. Flow and package choices:
 [`docs/capture.md`](docs/capture.md).

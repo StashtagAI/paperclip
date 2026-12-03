@@ -20,6 +20,9 @@
         "tinted": "./assets/images/icon-tinted.png"
       },
       "bundleIdentifier": "ai.stashtag.app",
+      "associatedDomains": [
+        "applinks:app.stashtag.ai"
+      ],
       "supportsTablet": true,
       "config": {
         "usesNonExemptEncryption": false
@@ -28,6 +31,28 @@
     },
     "android": {
       "package": "ai.stashtag.app",
+      "intentFilters": [
+        {
+          "action": "VIEW",
+          "autoVerify": true,
+          "data": [
+            {
+              "scheme": "https",
+              "host": "app.stashtag.ai",
+              "pathPrefix": "/p/"
+            },
+            {
+              "scheme": "https",
+              "host": "app.stashtag.ai",
+              "pathPrefix": "/s/"
+            }
+          ],
+          "category": [
+            "BROWSABLE",
+            "DEFAULT"
+          ]
+        }
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#1F6FEB",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
