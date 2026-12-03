@@ -153,6 +153,26 @@ export type SharedItem = Pick<ItemRow, 'name' | 'description' | 'address' | 'lat
   platform: Platform | null;
 };
 
+/** One shared post as get_shared_post returns it (HAN-174): only what the screen renders, nothing about the sender's account. */
+export type SharedPost = {
+  /** The sender's display name, or null if they haven't set one. */
+  shared_by: string | null;
+  /** The signed-in user is the sender. */
+  own: boolean;
+  url: string;
+  platform: Platform;
+  /** The signed-in user's own stash of the same post, if they have one. */
+  stashed_link_id: string | null;
+  items: SharedPostItem[];
+};
+
+export type SharedPostItem = Pick<ItemRow, 'name' | 'description' | 'address' | 'lat' | 'lng' | 'tags'> & {
+  kind: Kind;
+  category: string;
+  list: string;
+  ingredients: string[];
+  steps: string[];
+};
 
 export type FeedbackReason = 'wrong_category' | 'wrong_items' | 'missed_items';
 

@@ -63,11 +63,12 @@ insert into public.search_lookups (query_key, fill) values ('cafe|city', '{}');
 -- Every table is covered here. A new table fails this until it has RLS and a block below
 -- (list_shares, list_share_recipients, share_recipient_lookups and profiles are covered in
 -- supabase/tests/list_shares_test.sql; waitlist_signups and waitlist_attempts in waitlist.test.sql; admin_users in
--- admin_portal.test.sql; entitlements, plan_limits and stash_usage in premium.test.sql).
+-- admin_portal.test.sql; entitlements, plan_limits and stash_usage in premium.test.sql; post_shares in
+-- supabase/tests/post_shares_test.sql).
 select is(
   array(select c.relname::text from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind = 'r' order by 1),
   array['admin_users', 'apple_tokens', 'categories', 'entitlements', 'feedback', 'item_photos', 'item_posts', 'item_reports', 'items', 'link_feedback', 'links', 'list_share_recipients', 'list_shares',
-    'lists', 'place_lookups', 'plan_limits', 'process_events', 'profiles', 'search_lookups', 'share_recipient_lookups', 'source_extractions',
+    'lists', 'place_lookups', 'plan_limits', 'post_shares', 'process_events', 'profiles', 'search_lookups', 'share_recipient_lookups', 'source_extractions',
     'stash_usage', 'waitlist_attempts', 'waitlist_signups'],
   'public tables are the ones these tests cover'
 );
