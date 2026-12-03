@@ -16,6 +16,12 @@
     }
   }
 
+  // Shared links (HAN-178): open the same post or list in the app, e.g. stashtag://p/<token>. Only a well-formed
+  // token gets through; anything else keeps the plain link to the app's home screen.
+  var openApp = document.querySelector('a[data-open-app]');
+  var shared = location.pathname.match(/^\/([ps])\/([0-9a-f]{32})\/?$/);
+  if (openApp && shared) openApp.href = openApp.getAttribute('href') + shared[1] + '/' + shared[2];
+
   // Waitlist (HAN-100): preselect the visitor's phone, pass on utm_* from the URL, and submit without leaving the page.
   var params = new URLSearchParams(location.search);
   var forms = document.querySelectorAll('form.waitlist');

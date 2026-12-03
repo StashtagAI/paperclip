@@ -2,14 +2,14 @@
   "applinks": {
     "details": [
       {
-        "appIDs": ["APPLE_TEAM_ID.ai.stashtag.app"],
+        "appIDs": ["625CDW6WGG.ai.stashtag.app"],
         "components": [
           { "/": "/p/*", "comment": "One shared post (HAN-174)" },
           { "/": "/s/*", "comment": "A shared list (HAN-50)" }
         ]
       },
       {
-        "appID": "APPLE_TEAM_ID.ai.stashtag.app",
+        "appID": "625CDW6WGG.ai.stashtag.app",
         "paths": ["/p/*", "/s/*"]
       }
     ]

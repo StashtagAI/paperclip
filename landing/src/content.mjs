@@ -136,6 +136,22 @@ export const waitlist = {
 };
 
 /** Legal pages, built from the Markdown in ../legal so the store listings and the site share one copy. */
+// Shared links (HAN-178): stashtag.ai/p/<token> and /s/<token> open in the app where it is installed. This page is
+// what everyone else sees. It shows nothing from the post or list: that stays behind sign-in in the app.
+export const sharedLinks = {
+  p: {
+    title: 'Someone shared a post with you',
+    text: 'It opens in the StashtagAI app. If you have the app, open the post there.',
+  },
+  s: {
+    title: 'Someone shared a list with you',
+    text: 'It opens in the StashtagAI app. If you have the app, open the list there.',
+  },
+  open: 'Open in StashtagAI',
+  getApp: "Don't have the app?",
+  getAppName: 'Get StashtagAI',
+};
+
 export const legalPages = [
   { file: 'privacy-policy.md', slug: 'privacy', label: 'Privacy Policy' },
   { file: 'terms-of-service.md', slug: 'terms', label: 'Terms of Service' },

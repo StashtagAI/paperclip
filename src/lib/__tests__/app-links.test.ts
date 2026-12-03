@@ -1,20 +1,29 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
+import { SHARE_ORIGIN } from '../share';
+
+jest.mock('@react-native-async-storage/async-storage', () => ({}));
+jest.mock('expo-clipboard', () => ({}));
+
 /**
  * Universal links (iOS) and App Links (Android) for shared posts and lists (HAN-178). The app claims a host and paths
- * in app.json; the web host proves it by serving public/.well-known/*. If the two disagree, or an ID is still a
+ * in app.json; the landing site (stashtag.ai) proves it by serving landing/public/.well-known/*. If the two disagree, or an ID is still a
  * placeholder, the OS quietly opens the browser instead of the app, so check they match here.
  */
 const root = join(__dirname, '../../..');
 const read = (path: string) => JSON.parse(readFileSync(join(root, path), 'utf8'));
 
 const { expo } = read('app.json');
-const aasa = read('public/.well-known/apple-app-site-association');
-const assetlinks = read('public/.well-known/assetlinks.json');
+const aasa = read('landing/public/.well-known/apple-app-site-association');
+const assetlinks = read('landing/public/.well-known/assetlinks.json');
 
-const HOST = 'app.stashtag.ai';
+const HOST = 'stashtag.ai';
 const PATHS = ['/p/', '/s/'];
+
+it('shares links on the host the app claims', () => {
+  expect(SHARE_ORIGIN).toBe(`https://${HOST}`);
+});
 
 describe('iOS universal links', () => {
   const appIds: string[] = [

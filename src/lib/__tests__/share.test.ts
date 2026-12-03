@@ -1,4 +1,4 @@
-import { postShareMessage, postShareUrl, shareMessage, shareUrl } from '../share';
+import { postShareMessage, postShareUrl, SHARE_ORIGIN, shareMessage, shareUrl } from '../share';
 
 jest.mock('@react-native-async-storage/async-storage', () => ({}));
 jest.mock('expo-clipboard', () => ({}));
@@ -7,8 +7,10 @@ jest.mock('expo-linking', () => ({ createURL: (path: string) => `stashtag://${pa
 const TOKEN = '0123456789abcdef0123456789abcdef';
 
 describe('shareUrl', () => {
-  it('uses the web app when configured', () => {
-    expect(shareUrl(TOKEN, 'https://app.stashtag.ai/')).toBe(`https://app.stashtag.ai/s/${TOKEN}`);
+  it('points at stashtag.ai, which opens the app where it is installed', () => {
+    expect(SHARE_ORIGIN).toBe('https://stashtag.ai');
+    expect(shareUrl(TOKEN)).toBe(`https://stashtag.ai/s/${TOKEN}`);
+    expect(shareUrl(TOKEN, 'https://staging.stashtag.ai/')).toBe(`https://staging.stashtag.ai/s/${TOKEN}`);
   });
 
   it('falls back to the app scheme', () => {
@@ -18,15 +20,15 @@ describe('shareUrl', () => {
 
 describe('shareMessage', () => {
   it('sends only the list name and the link, never the items', () => {
-    expect(shareMessage('Restaurants', 'Denver', 'https://app.stashtag.ai/s/x')).toBe(
-      'Restaurants › Denver on Stashtag: https://app.stashtag.ai/s/x',
+    expect(shareMessage('Restaurants', 'Denver', 'https://stashtag.ai/s/x')).toBe(
+      'Restaurants › Denver on Stashtag: https://stashtag.ai/s/x',
     );
   });
 });
 
 describe('postShareUrl', () => {
-  it('uses /p/ on the web app when configured', () => {
-    expect(postShareUrl(TOKEN, 'https://app.stashtag.ai')).toBe(`https://app.stashtag.ai/p/${TOKEN}`);
+  it('uses /p/ on stashtag.ai', () => {
+    expect(postShareUrl(TOKEN)).toBe(`https://stashtag.ai/p/${TOKEN}`);
   });
 
   it('falls back to the app scheme', () => {
@@ -36,10 +38,10 @@ describe('postShareUrl', () => {
 
 describe('postShareMessage', () => {
   it('names the post and adds the link', () => {
-    expect(postShareMessage('Hop Alley', 'https://app.stashtag.ai/p/x')).toBe('Hop Alley on Stashtag: https://app.stashtag.ai/p/x');
+    expect(postShareMessage('Hop Alley', 'https://stashtag.ai/p/x')).toBe('Hop Alley on Stashtag: https://stashtag.ai/p/x');
   });
 
   it('has a fallback when nothing was filed', () => {
-    expect(postShareMessage(null, 'https://app.stashtag.ai/p/x')).toBe('A post on Stashtag: https://app.stashtag.ai/p/x');
+    expect(postShareMessage(null, 'https://stashtag.ai/p/x')).toBe('A post on Stashtag: https://stashtag.ai/p/x');
   });
 });

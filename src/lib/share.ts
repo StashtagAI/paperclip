@@ -4,21 +4,25 @@ import * as Linking from 'expo-linking';
 import { Platform, Share } from 'react-native';
 
 /**
- * Link to a shared list (HAN-50). The web app's own origin on web; on a phone, the deployed web app when
- * EXPO_PUBLIC_WEB_URL is set (opens for anyone), else the app's scheme (opens only where Stashtag is installed).
+ * Where shared links point (HAN-178): the landing site, which app.json claims for /p/* and /s/* (universal links and
+ * App Links). Where Stashtag is installed the link opens it; anywhere else, a page that offers the app. Must match the
+ * host in app.json and landing/public/.well-known (app-links.test.ts checks).
  */
-export function shareUrl(token: string, webUrl = process.env.EXPO_PUBLIC_WEB_URL): string {
-  return linkTo(`s/${token}`, webUrl);
+export const SHARE_ORIGIN = 'https://stashtag.ai';
+
+/** Link to a shared list (HAN-50): `/s/<token>`. The web app's own origin on web. */
+export function shareUrl(token: string, origin = SHARE_ORIGIN): string {
+  return linkTo(`s/${token}`, origin);
 }
 
 /** Link to one shared post (HAN-174), built the same way as a list's: `/p/<token>`. */
-export function postShareUrl(token: string, webUrl = process.env.EXPO_PUBLIC_WEB_URL): string {
-  return linkTo(`p/${token}`, webUrl);
+export function postShareUrl(token: string, origin = SHARE_ORIGIN): string {
+  return linkTo(`p/${token}`, origin);
 }
 
-function linkTo(path: string, webUrl: string | undefined): string {
+function linkTo(path: string, origin: string): string {
   if (Platform.OS === 'web' && typeof window !== 'undefined') return `${window.location.origin}/${path}`;
-  if (webUrl) return `${webUrl.replace(/\/+$/, '')}/${path}`;
+  if (origin) return `${origin.replace(/\/+$/, '')}/${path}`;
   return Linking.createURL(path);
 }
 

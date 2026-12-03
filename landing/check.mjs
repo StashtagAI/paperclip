@@ -178,11 +178,31 @@ for (const [name, v] of Object.entries(schemes)) {
     const r = ratio(v[fg], v[bg]);
     check(r >= 4.5, `${name}: --${fg} on --${bg} is ${r.toFixed(2)}:1, needs 4.5:1`);
   }
-  // Non-text: the waitlist field border (--outline) and the focus ring need 3:1 against the page.
-  for (const [fg, bg] of [['outline', 'bg'], ['outline', 'bg-alt'], ['focus', 'bg'], ['focus', 'bg-alt']]) {
+  // Non-text: the waitlist field border (--outline), the outlined store button's border and the focus ring need 3:1.
+  for (const [fg, bg] of [['outline', 'bg'], ['outline', 'bg-alt'], ['store-bg', 'bg'], ['focus', 'bg'], ['focus', 'bg-alt']]) {
     const r = ratio(v[fg], v[bg]);
     check(r >= 3, `${name}: --${fg} on --${bg} is ${r.toFixed(2)}:1, needs 3:1`);
   }
+}
+
+// Shared links (HAN-178): the files iOS and Android fetch to trust the app, and the page for /p/<token> and /s/<token>.
+const parse = (path) => {
+  try {
+    return JSON.parse(read(path));
+  } catch {
+    return null;
+  }
+};
+check(parse('.well-known/apple-app-site-association')?.applinks, '.well-known/apple-app-site-association: missing or not JSON');
+check(Array.isArray(parse('.well-known/assetlinks.json')), '.well-known/assetlinks.json: missing or not a JSON array');
+check(/^\/\.well-known\/apple-app-site-association\n\s+Content-Type: application\/json$/m.test(read('_headers')),
+  '_headers: apple-app-site-association must be served as application/json');
+for (const kind of ['p', 's']) {
+  const page = read(`${kind}/index.html`);
+  check(new RegExp(`^/${kind}/:token /${kind}/ 200$`, 'm').test(read('_redirects')), `_redirects: /${kind}/<token> must serve /${kind}/ (200, no redirect)`);
+  check((page.match(/<h1[\s>]/g) ?? []).length === 1, `${kind}/index.html: expected exactly one <h1>`);
+  check(page.includes('<meta name="robots" content="noindex">'), `${kind}/index.html: must be noindex`);
+  check(/<a class="store" href="[a-z]+:\/\/" data-open-app>/.test(page), `${kind}/index.html: missing the Open in app link`);
 }
 
 if (failures.length) {

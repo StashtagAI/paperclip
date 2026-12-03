@@ -19,7 +19,7 @@ Android visitors and submits the waitlist form inline, and the page works the sa
 | `site.config.json` | **The only place to edit** the canonical domain, contact email, store links and waitlist function URL. `contactEmail` also fills the `[PRIVACY EMAIL]` / `[CONTACT EMAIL]` placeholders in `../legal/*.md`, and `npm run check` fails if one is left |
 | `src/content.mjs` | All copy: hero, how it works, features, FAQ. The page, JSON-LD and `llms.txt` are generated from it |
 | `src/styles.css`, `src/platform.js` | Inlined into each page at build time, with CSP hashes computed by the build |
-| `build.mjs` | Writes `dist/`: home page, `/privacy/`, `/terms/`, `/data-deletion/`, `/support/` (from `../legal/*.md`), `404.html`, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`, and while the waitlist is open `/waitlist/thanks/` and `/waitlist/try-again/` (noindex, not in the sitemap) |
+| `build.mjs` | Writes `dist/`: home page, `/privacy/`, `/terms/`, `/data-deletion/`, `/support/` (from `../legal/*.md`), `/p/` and `/s/` (shared links, see below), `404.html`, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`, and while the waitlist is open `/waitlist/thanks/` and `/waitlist/try-again/` (noindex, not in the sitemap) |
 | `check.mjs` | Fails the build if the page and the FAQ JSON-LD drift apart, a store link doesn't match the config, a page has more than one `h1`, `robots.txt` stops allowing an AI crawler, a colour pair drops below WCAG AA contrast, or a category name (copy, hero screenshot or its alt text) no longer matches the app's `KIND_LABELS` |
 | `public/` | Copied as-is: icons, OG image, hero screenshots, `_headers` |
 | `og/og.html` | Source for `public/assets/og.png` (1200×630) |
@@ -96,6 +96,32 @@ Policy says.
 
 Tests: `node --experimental-strip-types supabase/functions/waitlist/test.ts` (handler) and
 `supabase/tests/database/waitlist.test.sql` (grants, dedupe, rate limit; runs in CI's `db` job).
+
+## Shared links (HAN-178)
+
+The app shares posts as `https://stashtag.ai/p/<token>` and lists as `https://stashtag.ai/s/<token>`. Where the app
+is installed, iOS (universal links) and Android (App Links) open it instead of the browser. They trust it because of
+two files in `public/.well-known/`:
+
+- `apple-app-site-association`: Team ID `625CDW6WGG` + bundle ID `ai.stashtag.app`, paths `/p/*` and `/s/*`.
+  `_headers` serves it as `application/json`.
+- `assetlinks.json`: package `ai.stashtag.app` and the SHA-256 of the Android signing cert. Once the app is on Google
+  Play, add the Play App Signing key (Play Console › App integrity) to `sha256_cert_fingerprints` too.
+
+Everyone else gets `/p/` or `/s/` (`_redirects` serves them for any token, with a 200 and no redirect). The page shows
+nothing from the post or list, only "Open in StashtagAI" (`stashtag://p/<token>`, set by `platform.js`) and "Get
+StashtagAI" (the store links, or the waitlist while a listing is missing). Both pages are `noindex`.
+
+The host must serve both files over https with **no redirect**, so the files and pages rely on Cloudflare Pages
+(`_headers`, `_redirects`). On Vercel, `trailingSlash` would redirect the extensionless AASA file. After a deploy:
+
+```bash
+curl -sI https://stashtag.ai/.well-known/apple-app-site-association   # 200, content-type: application/json
+curl -s https://stashtag.ai/.well-known/assetlinks.json
+curl -sI https://stashtag.ai/p/0123456789abcdef0123456789abcdef        # 200, x-robots-tag: noindex
+```
+
+The app's `app.json` and `src/lib/share.ts` must name the same host; `src/lib/__tests__/app-links.test.ts` checks.
 
 ## Domain
 

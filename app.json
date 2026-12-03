@@ -21,7 +21,7 @@
       },
       "bundleIdentifier": "ai.stashtag.app",
       "associatedDomains": [
-        "applinks:app.stashtag.ai"
+        "applinks:stashtag.ai"
       ],
       "supportsTablet": true,
       "config": {
@@ -38,12 +38,12 @@
           "data": [
             {
               "scheme": "https",
-              "host": "app.stashtag.ai",
+              "host": "stashtag.ai",
               "pathPrefix": "/p/"
             },
             {
               "scheme": "https",
-              "host": "app.stashtag.ai",
+              "host": "stashtag.ai",
               "pathPrefix": "/s/"
             }
           ],
