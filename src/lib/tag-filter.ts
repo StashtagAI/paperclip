@@ -63,3 +63,32 @@ export function chipsThatFit(widths: number[], moreWidth: number, lineWidth: num
   while (shown > 0 && lineCount([...widths.slice(0, shown), moreWidth], lineWidth, gap) > maxLines) shown -= 1;
   return shown;
 }
+
+/** What the list screen's onLayout events have measured so far: the row's width and each chip's (HAN-180). */
+export type TagRowMeasure = { rowWidth: number; moreWidth: number; widths: Record<string, number> };
+
+/**
+ * The chips the list's tag row shows and how many the "+N more" chip stands for (HAN-180, HAN-192). Collapsed, they
+ * stop at `maxLines`, and a picked tag that wouldn't fit moves to the front so it stays in view. Until every chip has
+ * been measured none show, so the row never renders uncapped.
+ */
+export function tagRow<T extends { tag: string }>(
+  tags: T[],
+  active: string | null,
+  expanded: boolean,
+  m: TagRowMeasure,
+  gap: number,
+  maxLines: number,
+): { shown: T[]; hidden: number } {
+  const measured = m.rowWidth > 0 && m.moreWidth > 0 && tags.every((t) => m.widths[t.tag] != null);
+  if (!measured) return { shown: expanded ? tags : [], hidden: 0 };
+  const fitting = (list: T[]) => chipsThatFit(list.map((t) => m.widths[t.tag]), m.moreWidth, m.rowWidth, gap, maxLines);
+  let ordered = tags;
+  let fit = fitting(tags);
+  const activeAt = tags.findIndex((t) => t.tag === active);
+  if (activeAt >= fit) {
+    ordered = [tags[activeAt], ...tags.filter((_, i) => i !== activeAt)];
+    fit = fitting(ordered);
+  }
+  return { shown: expanded ? tags : ordered.slice(0, fit), hidden: ordered.length - fit };
+}

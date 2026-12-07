@@ -1,4 +1,5 @@
 import { router, useFocusEffect } from 'expo-router';
+import * as Updates from 'expo-updates';
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { Alert, Linking, Platform, Pressable, StyleSheet, Switch, View } from 'react-native';
 
@@ -12,6 +13,7 @@ import { useAsync } from '@/hooks/use-async';
 import { useTheme } from '@/hooks/use-theme';
 import { fetchIsAdmin } from '@/lib/admin';
 import { SUPPORT_EMAIL, appVersion, signOutEverywhere, signOutHere, supportMailto } from '@/lib/account';
+import { runningCode } from '@/lib/build-info';
 import { appLockSupported, authenticate, biometricName, useAppLock } from '@/lib/app-lock';
 import { useAuth } from '@/lib/auth';
 import { confirmDestructive } from '@/lib/confirm';
@@ -28,6 +30,9 @@ const SCHEMES: { value: SchemePreference; label: string }[] = [
   { value: 'light', label: 'Light' },
   { value: 'dark', label: 'Dark' },
 ];
+
+// Which code this app is running, under the version (HAN-192). Fixed for the life of the process.
+const code = Platform.OS === 'web' ? null : runningCode(Updates);
 
 function showAlert(title: string, message: string) {
   if (Platform.OS === 'web') window.alert(`${title}\n\n${message}`);
@@ -180,6 +185,7 @@ export default function ProfileScreen() {
 
       <ThemedText type="small" themeColor="textSecondary" style={styles.version}>
         Stashtag {appVersion}
+        {code ? `\n${code}` : ''}
       </ThemedText>
     </Screen>
   );
