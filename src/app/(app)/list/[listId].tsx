@@ -61,7 +61,7 @@ import { provenanceOf, type ItemSources } from '@/lib/provenance';
 import { openShareSheet, shareMessage, shareUrl } from '@/lib/share';
 import { recipesLabel } from '@/lib/shopping-list';
 import { toggleRecipe, useShoppingSelection } from '@/lib/shopping-selection';
-import { chipsThatFit, filterByTag, tagCounts } from '@/lib/tag-filter';
+import { filterByTag, tagCounts, tagRow } from '@/lib/tag-filter';
 import { DONE_LABELS, type ItemRow, type Kind } from '@/lib/types';
 
 /** Kinds whose items are places: their lists get a map and directions (HAN-24). */
@@ -797,20 +797,7 @@ function Tags({ kind, tags, active, total, onPick }: TagsProps) {
     const w = e.nativeEvent.layout.width;
     setWidths((prev) => (prev[tag] === w ? prev : { ...prev, [tag]: w }));
   };
-  const measured = rowWidth > 0 && moreWidth > 0 && tags.every((t) => widths[t.tag] != null);
-  const fitting = (list: typeof tags) =>
-    measured ? chipsThatFit(list.map((t) => widths[t.tag]), moreWidth, rowWidth, Spacing.two, TAG_LINES) : 0;
-
-  // A picked tag that wouldn't fit moves to the front while collapsed, so it stays in view.
-  let ordered = tags;
-  let fit = fitting(tags);
-  const activeAt = tags.findIndex((t) => t.tag === active);
-  if (measured && activeAt >= fit) {
-    ordered = [tags[activeAt], ...tags.filter((_, i) => i !== activeAt)];
-    fit = fitting(ordered);
-  }
-  const hidden = measured ? ordered.length - fit : 0;
-  const shown = expanded ? tags : ordered.slice(0, fit);
+  const { shown, hidden } = tagRow(tags, active, expanded, { rowWidth, moreWidth, widths }, Spacing.two, TAG_LINES);
 
   const toggle = () => {
     setExpanded(!expanded);
