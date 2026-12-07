@@ -1,7 +1,7 @@
 # StashtagAI Privacy Policy
 
 **Effective date:** November 7, 2026
-**Last updated:** November 24, 2026
+**Last updated:** December 7, 2026
 
 This Privacy Policy explains how Stashtag AI, LLC ("StashtagAI", "we", "us", or "our") collects, uses, shares, and protects information when you use the StashtagAI mobile and web application (the "Service") or visit our website, stashtag.ai (the "Website").
 
@@ -15,6 +15,7 @@ This Privacy Policy explains how Stashtag AI, LLC ("StashtagAI", "we", "us", or 
 - **Your lists and content:** the categories, lists, items, tags, notes, ratings, and "done" marks in your account, and the photos you add to items along with their descriptions.
 - **Sharing:** when you share a list, the email addresses of the StashtagAI users you share it with.
 - **Feedback and reports:** feedback you send in the app (with your app version and platform), thumbs up or down on a saved post and the reason you give, and reports that an item is wrong, with any note you add.
+- **Purchases:** if you subscribe to Premium, Apple or Google handles the payment. We receive, through RevenueCat, a record of your subscription: which plan you bought, from which store, whether it is in a free trial, when it started, renews or ends, and whether it will renew. We never receive your payment card details.
 - **Communications:** messages you send us, such as support requests.
 - **Launch waitlist:** if you join the waitlist on our Website, your email address, the phone platform you choose (iPhone or Android, optional), which form you used, any campaign tags in the link that brought you to the Website (such as utm_source), and the date you signed up. To stop abuse of the form, we also keep a keyed, one-way hash of your IP address for 24 hours; we do not store the IP address itself.
 - **Website visits:** when you visit our Website, Cloudflare Web Analytics counts the visit: the page you viewed, the site that linked you there, your country, your browser and device type, and how fast the page loaded. It uses no cookies, doesn't fingerprint your device, and doesn't track you across sites. We see only totals, such as visits per page, and nothing that identifies you. The StashtagAI app doesn't use it.
@@ -69,6 +70,8 @@ We share information only as follows:
 - **Service providers** that process data on our behalf under contracts that require them to protect it, including:
   - Supabase: database, authentication, file storage, and server functions;
   - Apple and Google, if you use them to sign in: they receive a standard sign-in request from us. When you delete an account that uses Sign in with Apple, we also ask Apple to revoke StashtagAI's access to it;
+  - Apple (App Store) and Google (Google Play), if you subscribe to Premium: they process the payment under their own privacy policies;
+  - RevenueCat: manages Premium subscriptions. It receives your StashtagAI account ID (a random identifier, not your name or email address) and your purchase records from the App Store or Google Play;
   - Anthropic, OpenAI, and Google (Gemini): AI processing of post content (see Section 3);
   - Apify and TikTok's oEmbed service: retrieving public post content (they receive the post's link, not information about you);
   - Google Maps Platform: looking up places and their details (it receives the item's name and the city or address, not your location);

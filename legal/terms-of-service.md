@@ -1,7 +1,7 @@
 # StashtagAI Terms of Service
 
 **Effective date:** November 7, 2026
-**Last updated:** November 23, 2026
+**Last updated:** December 7, 2026
 
 These Terms of Service ("Terms") govern your use of the StashtagAI mobile and web application and related services (the "Service"), operated by Stashtag AI, LLC ("StashtagAI", "we", "us", or "our"). By creating an account or using the Service, you agree to these Terms. If you do not agree, do not use the Service.
 
@@ -55,9 +55,27 @@ The Service depends on third-party platforms and providers (for example, Instagr
 
 **Affiliate links.** Buy buttons and Send to Instacart open third-party stores. Some of these links are affiliate links: if you buy something, StashtagAI may earn a commission, at no extra cost to you. As an Amazon Associate, StashtagAI earns from qualifying purchases. Purchases are between you and the store; we don't set prices, sell, ship, or handle returns.
 
-## 7. Fees
+## 7. Free plan, Premium, and auto-renewing subscriptions
 
-The Service is currently offered free of charge, with usage limits. If we introduce paid features, we will tell you the price and terms before you are charged, and those terms will apply in addition to these Terms.
+**Free plan.** StashtagAI is free to download and use. The free plan includes a monthly allowance of AI stashes and a limit on how many lists you can share at the same time. The current limits are shown in the app, and the allowance resets on the 1st of each month (UTC). The free plan costs nothing, never charges you, and never turns into a paid plan by itself. You are charged only if you choose to buy StashtagAI Premium.
+
+**StashtagAI Premium.** Premium is an optional, auto-renewing subscription. It adds unlimited AI stashes (subject to the fair-use limit shown in the app), more lists shared at the same time, and the other Premium features described in the app. You can pay monthly (a 1-month subscription) or yearly (a 1-year subscription). The price of each option is shown in the app and by the App Store or Google Play before you confirm, in your local currency, and may include taxes.
+
+**Free trial.** We may offer new subscribers a free trial (for example, 7 days). Unless you cancel at least 24 hours before the trial ends, the subscription starts automatically when the trial ends and you are charged the price of the option you chose. The store decides who is eligible for a trial. If you buy a subscription during a free trial, any unused part of the trial is forfeited.
+
+**Payment and automatic renewal.**
+- Payment is charged to your Apple ID account (App Store) or Google Play account when you confirm the purchase, or when your free trial ends.
+- **Your subscription renews automatically** at the end of each period, for the same length and at the then-current price, unless you cancel at least 24 hours before the end of the current period.
+- Your account is charged for the renewal within 24 hours before the end of the current period.
+- If the price changes, the App Store or Google Play will tell you in advance, and will ask for your consent where its rules require it. You can cancel before the new price applies.
+
+**Managing and cancelling.** You can manage or cancel your subscription at any time in your store account settings: on iPhone or iPad, open **Settings › [your name] › Subscriptions**; on Android, open **Google Play › Payments & subscriptions › Subscriptions**. In the app, you can also tap your plan in your profile, then **Manage subscription**. Cancelling stops the next renewal. Premium stays on until the end of the period you already paid for, and then your account goes back to the free plan, keeping your lists and stashes. **Deleting the app or your StashtagAI account does not cancel your subscription.** Cancel it in your store account settings as well.
+
+**Restoring purchases.** Premium belongs to the StashtagAI account you were signed in to when you bought it, and it also applies when you use StashtagAI on the web. If you reinstall the app or switch to a new device with the same store account, tap **Restore purchases** on the Premium screen.
+
+**Refunds.** Apple or Google processes the payment under its own terms, and we never receive your payment card details. To ask for a refund, contact Apple (reportaproblem.apple.com) or Google Play under their refund policies. Except where the law requires otherwise, we do not give refunds or credits for partial subscription periods.
+
+**Changes to the plans.** We may change the features or limits of the free plan or of Premium. If we make a material change that reduces what Premium includes, we will tell you in advance, and you can cancel before your next renewal.
 
 ## 8. Intellectual property
 
