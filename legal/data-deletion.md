@@ -1,7 +1,7 @@
 # StashtagAI Data Deletion Policy (Right to Deletion)
 
 **Effective date:** November 7, 2026
-**Last updated:** November 23, 2026
+**Last updated:** December 7, 2026
 
 You have the right to ask Stashtag AI, LLC ("StashtagAI", "we", "us") to delete the personal information we hold about you. This page explains how to make a request, what gets deleted, and how long it takes. It supplements our [Privacy Policy](./privacy-policy.md).
 
@@ -14,6 +14,8 @@ You have the right to ask Stashtag AI, LLC ("StashtagAI", "we", "us") to delete 
 4. Type **DELETE** and tap **Delete my account**.
 
 Your account is deleted straight away and you are signed out.
+
+**If you subscribe to Premium:** deleting your account does not cancel the subscription. Cancel it first in your App Store or Google Play account settings (see "Free plan, Premium, and auto-renewing subscriptions" in our [Terms of Service](./terms-of-service.md)), or it will keep renewing.
 
 If you only want to sign out of your other phones and browsers, use **Sign out everywhere** on the same screen instead. That keeps your account and data.
 
