@@ -16,7 +16,9 @@ import {
   recordNudge,
   validNudgeDistance,
   formatNudgeDistance,
+  speakNudgeDistance,
   DEFAULT_NUDGE_DISTANCE,
+  NUDGE_DISTANCES,
   type NudgePlace,
 } from '@/lib/nudges';
 
@@ -65,28 +67,36 @@ describe('nudge distance', () => {
     place('c', MISSION.lat + 0.05, MISSION.lng), // ~5.5 km
   ];
 
-  it('keeps the original 200 m behaviour by default', () => {
-    expect(DEFAULT_NUDGE_DISTANCE).toBe(200);
+  it('defaults to 700 ft, one place per nudge', () => {
+    expect(DEFAULT_NUDGE_DISTANCE).toBe(213);
     const clusters = clusterPlaces(ps);
     expect(clusters).toHaveLength(3);
-    clusters.forEach((c) => expect(c.radius).toBe(200));
+    clusters.forEach((c) => expect(c.radius).toBe(213));
   });
 
   it('reaches at least the chosen distance and groups places within it', () => {
-    const km = clusterPlaces(ps, 1_000);
-    expect(km.map((c) => c.places.map((p) => p.id))).toEqual([['a', 'b'], ['c']]);
-    km.forEach((c) => expect(c.radius).toBeGreaterThanOrEqual(1_000));
-    const wide = clusterPlaces(ps, 20_000);
+    const half = clusterPlaces(ps, 805);
+    expect(half.map((c) => c.places.map((p) => p.id))).toEqual([['a', 'b'], ['c']]);
+    half.forEach((c) => expect(c.radius).toBeGreaterThanOrEqual(805));
+    const wide = clusterPlaces(ps, 16_093);
     expect(wide).toHaveLength(1);
-    expect(wide[0].radius).toBeGreaterThanOrEqual(20_000);
+    expect(wide[0].radius).toBeGreaterThanOrEqual(16_093);
     expect(nearbyMessage(wide[0]).title).toBe('You saved 3 places near here');
   });
 
-  it('falls back to the default for unknown saved values', () => {
-    expect(validNudgeDistance(5_000)).toBe(5_000);
-    expect(validNudgeDistance(undefined)).toBe(200);
-    expect(validNudgeDistance(300)).toBe(200);
-    expect(formatNudgeDistance(1_000)).toBe('1 km');
+  it('offers feet and miles', () => {
+    expect(NUDGE_DISTANCES.map((d) => d.label)).toEqual(['700 ft', '¼ mi', '½ mi', '3 mi', '10 mi']);
+    expect(formatNudgeDistance(402)).toBe('¼ mi');
+    expect(speakNudgeDistance(402)).toBe('a quarter mile');
+    expect(speakNudgeDistance(16_093)).toBe('10 miles');
+  });
+
+  it('snaps older metric choices to the nearest imperial one, and falls back to the default', () => {
+    expect(validNudgeDistance(4_828)).toBe(4_828);
+    expect([200, 500, 1_000, 5_000, 20_000].map(validNudgeDistance)).toEqual([213, 402, 805, 4_828, 16_093]);
+    expect(validNudgeDistance(undefined)).toBe(213);
+    expect(validNudgeDistance('1 km')).toBe(213);
+    expect(validNudgeDistance(0)).toBe(213);
   });
 });
 
