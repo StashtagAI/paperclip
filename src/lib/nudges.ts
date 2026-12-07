@@ -17,27 +17,41 @@ const CLUSTER_SPAN_M = 250;
 
 /**
  * How close you need to be for a nearby nudge, picked on the Nudges screen: tight in a city, wide in the countryside.
- * The smallest is 200 m because iOS region monitoring is unreliable below ~100-150 m.
+ * Shown in feet and miles because most users are in the US; stored in metres. The smallest is 700 ft (~213 m) because
+ * iOS region monitoring is unreliable below ~100-150 m. `spoken` is what VoiceOver reads instead of "¼ mi".
  */
 export const NUDGE_DISTANCES = [
-  { metres: 200, label: '200 m', detail: 'Same block. Best in a busy city.' },
-  { metres: 500, label: '500 m', detail: 'A few minutes’ walk.' },
-  { metres: 1_000, label: '1 km', detail: 'The same neighbourhood.' },
-  { metres: 5_000, label: '5 km', detail: 'A short drive. Good for towns.' },
-  { metres: 20_000, label: '20 km', detail: 'The same area. Good for the countryside.' },
+  { metres: 213, label: '700 ft', spoken: '700 feet', detail: 'Same block. Best in a busy city.' },
+  { metres: 402, label: '¼ mi', spoken: 'a quarter mile', detail: 'A few minutes’ walk.' },
+  { metres: 805, label: '½ mi', spoken: 'half a mile', detail: 'The same neighborhood.' },
+  { metres: 4_828, label: '3 mi', spoken: '3 miles', detail: 'A short drive. Good for towns.' },
+  { metres: 16_093, label: '10 mi', spoken: '10 miles', detail: 'The same area. Good for the countryside.' },
 ] as const;
 
 export type NudgeDistance = (typeof NUDGE_DISTANCES)[number]['metres'];
 
-export const DEFAULT_NUDGE_DISTANCE: NudgeDistance = 200;
+export const DEFAULT_NUDGE_DISTANCE: NudgeDistance = 213;
 
-/** A saved distance, or the default if it isn't one of the choices (e.g. from an older version). */
-export const validNudgeDistance = (metres: unknown): NudgeDistance =>
-  NUDGE_DISTANCES.find((d) => d.metres === metres)?.metres ?? DEFAULT_NUDGE_DISTANCE;
+/**
+ * A saved distance as one of the choices. Older versions saved metric choices (200 m … 20 km), so a number snaps to
+ * the nearest choice; anything else gets the default.
+ */
+export const validNudgeDistance = (metres: unknown): NudgeDistance => {
+  if (typeof metres !== 'number' || !Number.isFinite(metres) || metres <= 0) return DEFAULT_NUDGE_DISTANCE;
+  const off = (d: number) => Math.abs(Math.log(d / metres));
+  return NUDGE_DISTANCES.reduce<NudgeDistance>(
+    (best, d) => (off(d.metres) < off(best) ? d.metres : best),
+    DEFAULT_NUDGE_DISTANCE,
+  );
+};
 
-/** "200 m", "1 km". */
-export const formatNudgeDistance = (metres: number) =>
-  NUDGE_DISTANCES.find((d) => d.metres === metres)?.label ?? `${metres} m`;
+const choice = (metres: number) => NUDGE_DISTANCES.find((d) => d.metres === metres);
+
+/** "700 ft", "¼ mi". */
+export const formatNudgeDistance = (metres: number) => choice(metres)?.label ?? `${Math.round(metres * 3.28084)} ft`;
+
+/** "700 feet", "a quarter mile": for VoiceOver and announcements. */
+export const speakNudgeDistance = (metres: number) => choice(metres)?.spoken ?? `${Math.round(metres * 3.28084)} feet`;
 /** iOS monitors at most 20 regions per app; one is the "you moved away, re-pick" anchor. */
 export const MAX_REGIONS = 20;
 const MIN_ANCHOR_M = 1_000;

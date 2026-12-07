@@ -22,9 +22,9 @@ import {
 import {
   formatDigestSlot,
   formatDigestTime,
-  formatNudgeDistance,
   NUDGE_DISTANCES,
   shiftDigestMinutes,
+  speakNudgeDistance,
   WEEKDAYS,
   type DigestSlot,
   type NudgeDistance,
@@ -106,7 +106,7 @@ export default function NudgesScreen() {
         <>
           <ToggleRow
             title="Saved places near me"
-            detail={`When you’re within ${formatNudgeDistance(s.nearbyDistance)} of something you saved, like “You saved 3 places near here”. At most 2 a day, none between 9 pm and 8 am, and never the same spot twice in a week.`}
+            detail={`When you’re within ${speakNudgeDistance(s.nearbyDistance)} of something you saved, like “You saved 3 places near here”. At most 2 a day, none between 9 pm and 8 am, and never the same spot twice in a week.`}
             value={s.nearby}
             busy={busy === 'nearby'}
             onChange={(on) => toggle('nearby', on)}
@@ -311,7 +311,7 @@ function NearbyDistance({ saved, onSaved, onError }: NearbyDistanceProps) {
     setSaving(true);
     try {
       await setNearbyDistance(next);
-      AccessibilityInfo.announceForAccessibility(`Nudge distance set to ${formatNudgeDistance(next)}`);
+      AccessibilityInfo.announceForAccessibility(`Nudge distance set to ${speakNudgeDistance(next)}`);
       onSaved();
     } catch (e) {
       setDistance(previous);
@@ -336,7 +336,7 @@ function NearbyDistance({ saved, onSaved, onError }: NearbyDistanceProps) {
               key={d.metres}
               accessibilityRole="radio"
               aria-checked={selected}
-              accessibilityLabel={d.label}
+              accessibilityLabel={d.spoken}
               accessibilityHint={d.detail}
               accessibilityState={{ busy: saving && selected }}
               onPress={() => change(d.metres)}
