@@ -16,9 +16,19 @@ import {
   getNudgeStatus,
   nudgesSupported,
   setDigestSlot,
+  setNearbyDistance,
   type EnableResult,
 } from '@/lib/nudge-service';
-import { formatDigestSlot, formatDigestTime, shiftDigestMinutes, WEEKDAYS, type DigestSlot } from '@/lib/nudges';
+import {
+  formatDigestSlot,
+  formatDigestTime,
+  formatNudgeDistance,
+  NUDGE_DISTANCES,
+  shiftDigestMinutes,
+  WEEKDAYS,
+  type DigestSlot,
+  type NudgeDistance,
+} from '@/lib/nudges';
 
 const DENIED: Record<Exclude<EnableResult, 'on'>, string> = {
   'notifications-denied': 'Stashtag isn’t allowed to send notifications. Turn them on in Settings, then try again.',
@@ -96,11 +106,12 @@ export default function NudgesScreen() {
         <>
           <ToggleRow
             title="Saved places near me"
-            detail="When you’re near something you saved, like “You saved 3 places near here”. At most 2 a day, none between 9 pm and 8 am, and never the same spot twice in a week."
+            detail={`When you’re within ${formatNudgeDistance(s.nearbyDistance)} of something you saved, like “You saved 3 places near here”. At most 2 a day, none between 9 pm and 8 am, and never the same spot twice in a week.`}
             value={s.nearby}
             busy={busy === 'nearby'}
             onChange={(on) => toggle('nearby', on)}
           />
+          {s.nearby ? <NearbyDistance saved={s.nearbyDistance} onSaved={refresh} onError={setProblem} /> : null}
           {nearbyBlocked ? (
             <Blocked message="Nearby nudges are paused: they need notifications and location set to “Always” (iPhone) or “Allow all the time” (Android)." />
           ) : null}
@@ -280,6 +291,77 @@ function DigestWhen({ saved, onSaved, onError }: DigestWhenProps) {
           onPress={() => change({ ...slot, minutes: later })}
         />
       </View>
+    </View>
+  );
+}
+
+type NearbyDistanceProps = { saved: NudgeDistance; onSaved: () => void; onError: (message: string) => void };
+
+/** How close you need to be for a nearby nudge (HAN-43): tight in a city, wide in the countryside. */
+function NearbyDistance({ saved, onSaved, onError }: NearbyDistanceProps) {
+  const theme = useTheme();
+  const [distance, setDistance] = useState(saved);
+  const [saving, setSaving] = useState(false);
+  const detail = NUDGE_DISTANCES.find((d) => d.metres === distance)?.detail;
+
+  const change = async (next: NudgeDistance) => {
+    if (next === distance || saving) return;
+    const previous = distance;
+    setDistance(next);
+    setSaving(true);
+    try {
+      await setNearbyDistance(next);
+      AccessibilityInfo.announceForAccessibility(`Nudge distance set to ${formatNudgeDistance(next)}`);
+      onSaved();
+    } catch (e) {
+      setDistance(previous);
+      const message = `Couldn’t change the nudge distance: ${e instanceof Error ? e.message : String(e)}`;
+      onError(message);
+      AccessibilityInfo.announceForAccessibility(message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <View style={styles.when}>
+      <ThemedText type="smallBold" themeColor="textSecondary" accessibilityRole="header">
+        Nudge me within
+      </ThemedText>
+      <View accessibilityRole="radiogroup" accessibilityLabel="Nudge me within" style={styles.chips}>
+        {NUDGE_DISTANCES.map((d) => {
+          const selected = distance === d.metres;
+          return (
+            <Pressable
+              key={d.metres}
+              accessibilityRole="radio"
+              aria-checked={selected}
+              accessibilityLabel={d.label}
+              accessibilityHint={d.detail}
+              accessibilityState={{ busy: saving && selected }}
+              onPress={() => change(d.metres)}
+              style={({ pressed }) => [
+                styles.chip,
+                {
+                  backgroundColor: selected ? theme.backgroundSelected : theme.backgroundElement,
+                  borderColor: selected ? theme.tint : theme.border,
+                  borderWidth: selected ? 2 : StyleSheet.hairlineWidth * 2,
+                },
+                pressed && styles.pressed,
+              ]}>
+              <ThemedText type={selected ? 'smallBold' : 'small'}>
+                {selected ? '✓ ' : ''}
+                {d.label}
+              </ThemedText>
+            </Pressable>
+          );
+        })}
+      </View>
+      {detail ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {detail} Go wider if you’re out of town, tighter in a city.
+        </ThemedText>
+      ) : null}
     </View>
   );
 }

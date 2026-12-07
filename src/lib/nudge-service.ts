@@ -11,6 +11,7 @@ import {
   canNudge,
   clusterPlaces,
   DEFAULT_DIGEST_SLOT,
+  DEFAULT_NUDGE_DISTANCE,
   digestMessage,
   distanceM,
   emptyHistory,
@@ -18,7 +19,9 @@ import {
   nextDigestDates,
   planRegions,
   recordNudge,
+  validNudgeDistance,
   type DigestSlot,
+  type NudgeDistance,
   type NudgeHistory,
   type NudgeMessage,
   type PlaceCluster,
@@ -35,7 +38,7 @@ import { supabase } from '@/lib/supabase';
 
 export const nudgesSupported = true;
 
-export type NudgeSettings = { nearby: boolean; digest: boolean; digestSlot: DigestSlot };
+export type NudgeSettings = { nearby: boolean; nearbyDistance: NudgeDistance; digest: boolean; digestSlot: DigestSlot };
 
 /** What turning a nudge on ended up as; anything but 'on' leaves it off. */
 export type EnableResult = 'on' | 'notifications-denied' | 'location-denied' | 'background-denied';
@@ -64,13 +67,18 @@ async function readJson<T>(key: string, fallback: T): Promise<T> {
 
 const writeJson = (key: string, value: unknown) => AsyncStorage.setItem(key, JSON.stringify(value));
 
-const DEFAULT_SETTINGS: NudgeSettings = { nearby: false, digest: false, digestSlot: DEFAULT_DIGEST_SLOT };
+const DEFAULT_SETTINGS: NudgeSettings = {
+  nearby: false,
+  nearbyDistance: DEFAULT_NUDGE_DISTANCE,
+  digest: false,
+  digestSlot: DEFAULT_DIGEST_SLOT,
+};
 
-// Settings saved before the digest time was adjustable have no digestSlot.
-export const getNudgeSettings = async (): Promise<NudgeSettings> => ({
-  ...DEFAULT_SETTINGS,
-  ...(await readJson<Partial<NudgeSettings>>(KEYS.settings, {})),
-});
+// Settings saved before the digest time or nudge distance were adjustable don't have them.
+export async function getNudgeSettings(): Promise<NudgeSettings> {
+  const saved = { ...DEFAULT_SETTINGS, ...(await readJson<Partial<NudgeSettings>>(KEYS.settings, {})) };
+  return { ...saved, nearbyDistance: validNudgeDistance(saved.nearbyDistance) };
+}
 
 async function setSetting(patch: Partial<NudgeSettings>) {
   await writeJson(KEYS.settings, { ...(await getNudgeSettings()), ...patch });
@@ -152,8 +160,8 @@ async function ensureNotificationPermission(): Promise<boolean> {
 }
 
 async function syncNearby() {
-  const places = await fetchNudgePlaces();
-  const clusters = clusterPlaces(places);
+  const [places, { nearbyDistance }] = await Promise.all([fetchNudgePlaces(), getNudgeSettings()]);
+  const clusters = clusterPlaces(places, nearbyDistance);
   await writeJson(KEYS.clusters, clusters);
   await watchClusters(clusters, await hereNow());
 }
@@ -216,6 +224,12 @@ export async function setDigestSlot(digestSlot: DigestSlot) {
   await setSetting({ digestSlot });
   const settings = await getNudgeSettings();
   if (settings.digest && (await Notifications.getPermissionsAsync()).granted) await syncDigest();
+}
+
+/** Saves how close you need to be for a nearby nudge and, if they're on and allowed, re-plans the geofences. */
+export async function setNearbyDistance(nearbyDistance: NudgeDistance) {
+  await setSetting({ nearbyDistance });
+  await syncNudges({ force: true });
 }
 
 let lastSync = 0;

@@ -14,6 +14,9 @@ import {
   shiftDigestMinutes,
   planRegions,
   recordNudge,
+  validNudgeDistance,
+  formatNudgeDistance,
+  DEFAULT_NUDGE_DISTANCE,
   type NudgePlace,
 } from '@/lib/nudges';
 
@@ -52,6 +55,38 @@ describe('clusterPlaces', () => {
     const ps = [place('b', MISSION.lat + 0.0009, MISSION.lng), place('a', MISSION.lat, MISSION.lng)];
     expect(clusterPlaces(ps)[0].id).toBe('a');
     expect(clusterPlaces([...ps].reverse())[0].id).toBe('a');
+  });
+});
+
+describe('nudge distance', () => {
+  const ps = [
+    place('a', MISSION.lat, MISSION.lng),
+    place('b', MISSION.lat + 0.0045, MISSION.lng), // ~500 m
+    place('c', MISSION.lat + 0.05, MISSION.lng), // ~5.5 km
+  ];
+
+  it('keeps the original 200 m behaviour by default', () => {
+    expect(DEFAULT_NUDGE_DISTANCE).toBe(200);
+    const clusters = clusterPlaces(ps);
+    expect(clusters).toHaveLength(3);
+    clusters.forEach((c) => expect(c.radius).toBe(200));
+  });
+
+  it('reaches at least the chosen distance and groups places within it', () => {
+    const km = clusterPlaces(ps, 1_000);
+    expect(km.map((c) => c.places.map((p) => p.id))).toEqual([['a', 'b'], ['c']]);
+    km.forEach((c) => expect(c.radius).toBeGreaterThanOrEqual(1_000));
+    const wide = clusterPlaces(ps, 20_000);
+    expect(wide).toHaveLength(1);
+    expect(wide[0].radius).toBeGreaterThanOrEqual(20_000);
+    expect(nearbyMessage(wide[0]).title).toBe('You saved 3 places near here');
+  });
+
+  it('falls back to the default for unknown saved values', () => {
+    expect(validNudgeDistance(5_000)).toBe(5_000);
+    expect(validNudgeDistance(undefined)).toBe(200);
+    expect(validNudgeDistance(300)).toBe(200);
+    expect(formatNudgeDistance(1_000)).toBe('1 km');
   });
 });
 
