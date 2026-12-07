@@ -16,6 +16,7 @@ import { appLockSupported, authenticate, biometricName, useAppLock } from '@/lib
 import { useAuth } from '@/lib/auth';
 import { confirmDestructive } from '@/lib/confirm';
 import { fetchDisplayName } from '@/lib/data';
+import { nudgesSupported } from '@/lib/nudge-service';
 import { allowanceLine, fetchPlan, planTitle } from '@/lib/plan';
 import { PROVIDER_NAMES, SOCIAL_PROVIDERS, isAppleRelayEmail, linkedProviders, socialErrorMessage, type SocialProvider } from '@/lib/sign-in-providers';
 import { continueWith } from '@/lib/social-auth';
@@ -34,7 +35,7 @@ function showAlert(title: string, message: string) {
 }
 
 /**
- * Profile (HAN-34): your name (HAN-71), sign-in methods (HAN-112), appearance, security (HAN-49), feedback, support,
+ * Profile (HAN-34): your name (HAN-71), sign-in methods (HAN-112), appearance, nudges (HAN-43), security (HAN-49), feedback, support,
  * the tutorial (HAN-137), plan (HAN-132), the admin portal for admins (HAN-128) and account deletion.
  */
 export default function ProfileScreen() {
@@ -117,6 +118,16 @@ export default function ProfileScreen() {
       <Section title="Appearance">
         <SchemePicker />
       </Section>
+
+      {nudgesSupported ? (
+        <Section title="Nudges">
+          <Row
+            title="Nudges"
+            subtitle="Saved places near you, how close you need to be, and the weekly digest"
+            onPress={() => router.push('/nudges')}
+          />
+        </Section>
+      ) : null}
 
       <Section title="Security">
         {appLockSupported ? <AppLockRow /> : null}

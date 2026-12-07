@@ -1,4 +1,4 @@
-import { DEFAULT_DIGEST_SLOT, type DigestSlot } from '@/lib/nudges';
+import { DEFAULT_DIGEST_SLOT, DEFAULT_NUDGE_DISTANCE, type DigestSlot, type NudgeDistance } from '@/lib/nudges';
 
 import type { EnableResult, NudgeSettings } from './nudge-service';
 
@@ -6,7 +6,7 @@ import type { EnableResult, NudgeSettings } from './nudge-service';
 
 export const nudgesSupported = false;
 
-const off: NudgeSettings = { nearby: false, digest: false, digestSlot: DEFAULT_DIGEST_SLOT };
+const off: NudgeSettings = { nearby: false, nearbyDistance: DEFAULT_NUDGE_DISTANCE, digest: false, digestSlot: DEFAULT_DIGEST_SLOT };
 
 export const getNudgeSettings = async () => off;
 export const getNudgeStatus = async () => ({ ...off, notificationsAllowed: false, backgroundLocationAllowed: false });
@@ -15,4 +15,5 @@ export const enableDigest = async (): Promise<EnableResult> => 'notifications-de
 export const disableNearby = async () => {};
 export const disableDigest = async () => {};
 export const setDigestSlot = async (_slot: DigestSlot) => {};
+export const setNearbyDistance = async (_distance: NudgeDistance) => {};
 export const syncNudges = async (_options?: { force?: boolean }) => {};
