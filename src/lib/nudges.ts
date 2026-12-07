@@ -12,11 +12,32 @@ export type NudgePlace = LatLng & { id: string; name: string; listId: string; li
 /** Saved places close enough together to share one geofence. */
 export type PlaceCluster = LatLng & { id: string; radius: number; places: NudgePlace[] };
 
-/** Places this close to a cluster's first place join it. */
+/** Places this close to a cluster's first place join it (at least; wider nudge distances group more). */
 const CLUSTER_SPAN_M = 250;
-/** Geofence radii: iOS region monitoring is unreliable below ~100-150 m. */
-const MIN_RADIUS_M = 200;
-const MAX_RADIUS_M = 500;
+
+/**
+ * How close you need to be for a nearby nudge, picked on the Nudges screen: tight in a city, wide in the countryside.
+ * The smallest is 200 m because iOS region monitoring is unreliable below ~100-150 m.
+ */
+export const NUDGE_DISTANCES = [
+  { metres: 200, label: '200 m', detail: 'Same block. Best in a busy city.' },
+  { metres: 500, label: '500 m', detail: 'A few minutes’ walk.' },
+  { metres: 1_000, label: '1 km', detail: 'The same neighbourhood.' },
+  { metres: 5_000, label: '5 km', detail: 'A short drive. Good for towns.' },
+  { metres: 20_000, label: '20 km', detail: 'The same area. Good for the countryside.' },
+] as const;
+
+export type NudgeDistance = (typeof NUDGE_DISTANCES)[number]['metres'];
+
+export const DEFAULT_NUDGE_DISTANCE: NudgeDistance = 200;
+
+/** A saved distance, or the default if it isn't one of the choices (e.g. from an older version). */
+export const validNudgeDistance = (metres: unknown): NudgeDistance =>
+  NUDGE_DISTANCES.find((d) => d.metres === metres)?.metres ?? DEFAULT_NUDGE_DISTANCE;
+
+/** "200 m", "1 km". */
+export const formatNudgeDistance = (metres: number) =>
+  NUDGE_DISTANCES.find((d) => d.metres === metres)?.label ?? `${metres} m`;
 /** iOS monitors at most 20 regions per app; one is the "you moved away, re-pick" anchor. */
 export const MAX_REGIONS = 20;
 const MIN_ANCHOR_M = 1_000;
@@ -41,15 +62,18 @@ export function distanceM(a: LatLng, b: LatLng): number {
 
 /**
  * Greedy clustering: each unclaimed place (in id order, so the result is stable) starts a cluster and claims the
- * unclaimed places within CLUSTER_SPAN_M of it. The cluster id is its first place's id, so cooldowns survive a resync.
+ * unclaimed places within the span of it. The cluster id is its first place's id, so cooldowns survive a resync.
+ * `distance` is the nudge distance: each geofence reaches at least that far, and places within it share one nudge,
+ * so a wide distance gives one "You saved 4 places near here" instead of four overlapping ones.
  */
-export function clusterPlaces(places: NudgePlace[]): PlaceCluster[] {
+export function clusterPlaces(places: NudgePlace[], distance: number = DEFAULT_NUDGE_DISTANCE): PlaceCluster[] {
+  const span = Math.max(CLUSTER_SPAN_M, distance);
   const sorted = [...places].sort((a, b) => a.id.localeCompare(b.id));
   const claimed = new Set<string>();
   const clusters: PlaceCluster[] = [];
   for (const seed of sorted) {
     if (claimed.has(seed.id)) continue;
-    const members = sorted.filter((p) => !claimed.has(p.id) && distanceM(seed, p) <= CLUSTER_SPAN_M);
+    const members = sorted.filter((p) => !claimed.has(p.id) && distanceM(seed, p) <= span);
     members.forEach((p) => claimed.add(p.id));
     const center = {
       lat: members.reduce((s, p) => s + p.lat, 0) / members.length,
@@ -59,7 +83,7 @@ export function clusterPlaces(places: NudgePlace[]): PlaceCluster[] {
     clusters.push({
       id: seed.id,
       ...center,
-      radius: Math.min(MAX_RADIUS_M, Math.max(MIN_RADIUS_M, Math.round(spread + 100))),
+      radius: Math.max(distance, Math.round(spread + 100)),
       places: members,
     });
   }
