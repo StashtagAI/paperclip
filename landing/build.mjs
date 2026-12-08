@@ -345,9 +345,9 @@ const home = `      <section class="hero" aria-labelledby="hero-title">
       <section class="section" id="compare" aria-labelledby="compare-title">
         <div class="wrap">
           <h2 id="compare-title">${headline(content.headings.compare)}</h2>
-          <div class="table-scroll" role="region" aria-labelledby="compare-title" tabindex="0">
+          <div class="table-scroll" role="region" aria-labelledby="compare-caption" tabindex="0">
             <table class="compare">
-              <caption>${esc(content.compare.caption)}</caption>
+              <caption id="compare-caption">${esc(content.compare.caption)}</caption>
               <thead>
                 <tr><td></td>${content.compare.columns.map((c, i) => `<th scope="col"${i ? '' : ' class="us"'}>${esc(c)}</th>`).join('')}</tr>
               </thead>

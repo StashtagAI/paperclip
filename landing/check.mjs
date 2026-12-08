@@ -146,7 +146,7 @@ for (const [, file] of html.matchAll(/(\/assets\/shots\/[\w-]+\.(?:avif|webp))/g
 
 // The comparison is a real table: a caption, column and row headers, and one cell per column in every row.
 const table = html.match(/<table class="compare">[\s\S]*?<\/table>/)?.[0] ?? '';
-check(/<caption>[^<]+<\/caption>/.test(table), 'compare: table needs a <caption>');
+check(/<caption[^>]*>[^<]+<\/caption>/.test(table), 'compare: table needs a <caption>');
 check((table.match(/<th scope="col"/g) ?? []).length === content.compare.columns.length, 'compare: column headers');
 const tableRows = [...table.matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)].map((m) => m[0]);
 check(tableRows.length >= 5 && tableRows.length <= 7, `compare: ${tableRows.length} rows, expected 5 to 7`);

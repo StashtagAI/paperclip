@@ -811,6 +811,7 @@ a.store:hover {
 
 .faq summary::after {
   content: '+';
+  content: '+' / '';
   flex: none;
   font-size: 1.5rem;
   line-height: 1;
@@ -818,6 +819,7 @@ a.store:hover {
 
 .faq details[open] summary::after {
   content: '−';
+  content: '−' / '';
 }
 
 .faq details p {
