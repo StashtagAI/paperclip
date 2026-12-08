@@ -38,6 +38,9 @@ if (endpoint && !(endpoint.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/
 }
 const css = readFileSync(join(root, 'src', 'styles.css'), 'utf8').trim();
 const js = readFileSync(join(root, 'src', 'platform.js'), 'utf8').trim();
+// Runs in <head> before first paint, so the phone menu is collapsed from the start (no layout shift). Without
+// JavaScript the class never appears and the nav links simply stay on show.
+const headJs = "document.documentElement.classList.add('js')";
 const year = new Date().getFullYear();
 
 const esc = (s) =>
@@ -155,12 +158,35 @@ const structuredData = {
 // ---------------------------------------------------------------------------------------------------------------
 // Page shell
 
-const OG_ALT = `${config.name}: save Instagram and TikTok posts, get organized lists such as Eats › Restaurants › Denver. Shown beside the app's home screen.`;
+const OG_ALT = `${config.name}: save Instagram, TikTok and Pinterest posts, get organized lists. Shown beside the app's home screen.`;
 
 // Cookie-free page-view counting, turned on in the Pages project (Metrics › Web Analytics); see README › Analytics.
 const CF_ANALYTICS = { script: 'https://static.cloudflareinsights.com', connect: 'https://cloudflareinsights.com' };
 
-function page({ path, title, description, main, structured = null, script = false, form = false, index = true }) {
+// The nav's call to action: the first live store, or the hero's waitlist form while neither listing is live.
+const navCta = ios || android
+  ? { href: (ios ?? android).url, label: content.nav.download }
+  : { href: '/#waitlist', label: content.nav.waitlist };
+
+/** Sticky site header. Section links are in-page on the home page and point back to it from everywhere else. */
+function header(home) {
+  const n = content.nav;
+  return `<header class="site-header">
+      <div class="wrap nav-bar">
+        <a class="brand" href="/"><img src="/assets/icon-96.png" alt="" width="32" height="32">${esc(config.name)}</a>
+        <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links">${esc(n.menu)}</button>
+        <nav class="nav" id="nav-links" aria-label="${esc(n.label)}">
+          <ul class="nav-links">
+            ${n.links.map((l) => `<li><a href="${home ? '' : '/'}${l.href}">${esc(l.label)}</a></li>`).join('\n            ')}
+          </ul>
+          <a class="nav-cta" href="${esc(home && navCta.href === '/#waitlist' ? '#waitlist' : navCta.href)}">${esc(navCta.label)}</a>
+        </nav>
+      </div>
+    </header>`;
+}
+
+// platform.js runs on every page: it opens and closes the phone menu that headJs collapses.
+function page({ path, title, description, main, structured = null, script = true, form = false, index = true }) {
   const url = abs(path);
   const csp = [
     "default-src 'none'",
@@ -170,7 +196,7 @@ function page({ path, title, description, main, structured = null, script = fals
     `connect-src 'self'${form && script ? ` ${endpoint.origin}` : ''} ${CF_ANALYTICS.connect}`,
     `style-src ${sha256(css)}`,
     // Cloudflare Pages adds its Web Analytics beacon (an external script, nothing inline) to every page at deploy time.
-    `script-src${script ? ` ${sha256(js)}` : ''} ${CF_ANALYTICS.script}`,
+    `script-src ${sha256(headJs)}${script ? ` ${sha256(js)}` : ''} ${CF_ANALYTICS.script}`,
     "base-uri 'none'",
     // 'self' as well: the function answers a plain form post with a redirect back to this site.
     form ? `form-action 'self' ${endpoint.origin}` : "form-action 'none'",
@@ -209,6 +235,7 @@ function page({ path, title, description, main, structured = null, script = fals
     <meta name="twitter:description" content="${esc(description)}">
     <meta name="twitter:image" content="${abs('assets/og.png')}">
     <meta name="twitter:image:alt" content="${esc(OG_ALT)}">
+    <script>${headJs}</script>
     <style>${css}</style>${
       structured ? `\n    <script type="application/ld+json">\n${jsonLd(structured)}\n    </script>` : ''
     }
@@ -216,11 +243,7 @@ function page({ path, title, description, main, structured = null, script = fals
   <body>
     <!--email_off-->
     <a class="skip" href="#main">Skip to content</a>
-    <header class="site-header">
-      <div class="wrap">
-        <a class="brand" href="/"><img src="/assets/icon-96.png" alt="" width="32" height="32">${esc(config.name)}</a>
-      </div>
-    </header>
+    ${header(path === '')}
     <main id="main">
 ${main}
     </main>
@@ -244,57 +267,134 @@ ${main}
 // ---------------------------------------------------------------------------------------------------------------
 // Home page
 
+// A heading's trailing emoji is decoration: screen readers would read its name ("sparkles"), so it is hidden from them
+// and left out of the JSON-LD and llms.txt.
+const EMOJI = /\s*([\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}][\p{Extended_Pictographic}️‍]*)\s*$/u;
+const plain = (text) => text.replace(EMOJI, '');
+const headline = (text) => {
+  const emoji = text.match(EMOJI)?.[1];
+  return emoji ? `${esc(plain(text))} <span class="emoji" aria-hidden="true">${emoji}</span>` : esc(text);
+};
+
+// App screenshots (HAN-196): public/assets/shots/<name>-<light|dark>-<300|600>.<avif|webp>, made by og/shots.mjs.
+const SHOT = { width: 300, height: 649 };
+const shotSizes = '(min-width: 48rem) 300px, min(300px, 72vw)';
+const shotSet = (name, scheme, ext) =>
+  [300, 600].map((w) => `/assets/shots/${name}-${scheme}-${w}.${ext} ${w}w`).join(', ');
+function screenshot(name, alt, { hero = false } = {}) {
+  const sources = ['dark', 'light'].flatMap((scheme) =>
+    ['avif', 'webp'].map((ext) =>
+      `<source type="image/${ext}" srcset="${shotSet(name, scheme, ext)}" sizes="${shotSizes}"${scheme === 'dark' ? ' media="(prefers-color-scheme: dark)"' : ''}>`,
+    ),
+  );
+  const loading = hero ? 'fetchpriority="high"' : 'loading="lazy" decoding="async"';
+  return `<picture class="phone">
+              ${sources.join('\n              ')}
+              <img src="/assets/shots/${name}-light-600.webp" width="${SHOT.width}" height="${SHOT.height}" ${loading}
+                alt="${esc(alt)}">
+            </picture>`;
+}
+
+const yes = (cell) => /^Yes\b/.test(cell);
+const compareCell = (cell, us) =>
+  `<td${us ? ' class="us"' : ''}><span class="mark" aria-hidden="true">${yes(cell) ? '✓' : cell === 'No' ? '✕' : '~'}</span> ${esc(cell)}</td>`;
+
 const home = `      <section class="hero" aria-labelledby="hero-title">
         <div class="wrap hero-grid">
           <div class="hero-copy">
-            <h1 id="hero-title">${esc(config.name)}</h1>
-            <p class="tagline">${esc(content.tagline)}</p>
+            <h1 id="hero-title">${esc(content.tagline)}</h1>
             <p class="lede">${esc(content.valueProp)}</p>
             ${stores(`Get ${config.name}`, 'hero')}
+            <ul class="trust" aria-label="At a glance">
+              ${content.trust.map((t) => `<li>${esc(t)}</li>`).join('\n              ')}
+            </ul>
           </div>
-          <picture class="hero-shot">
-            <source srcset="/assets/home-dark.webp" media="(prefers-color-scheme: dark)" type="image/webp">
-            <source srcset="/assets/home-light.webp" type="image/webp">
-            <img src="/assets/home-light.png" width="295" height="640" fetchpriority="high"
-              alt="${esc(content.heroAlt)}">
-          </picture>
+          ${screenshot(content.hero.shot, content.hero.alt, { hero: true })}
         </div>
       </section>
 
-      <section class="section" aria-labelledby="how-title">
+      <section class="section tint-travel" id="how" aria-labelledby="how-title">
         <div class="wrap">
-          <h2 id="how-title">How it works</h2>
+          <h2 id="how-title">${headline(content.headings.how)}</h2>
+          <p class="section-intro">${esc(content.headings.howIntro)}</p>
           <ol class="steps">
             ${content.steps
-              .map((s) => `<li><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></li>`)
+              .map((s) => `<li><span class="step-emoji" aria-hidden="true">${s.emoji}</span><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></li>`)
               .join('\n            ')}
           </ol>
         </div>
       </section>
 
-      <section class="section section-alt" aria-labelledby="features-title">
+      <div id="features">
+        <h2 class="visually-hidden">${esc(content.headings.features)}</h2>
+        ${content.features
+          .map(
+            (f, i) => `<section class="section feature tint-${f.kind}${i % 2 ? ' feature-flip' : ''}" id="${f.id}" aria-labelledby="${f.id}-title">
+          <div class="wrap feature-grid">
+            <div class="feature-copy">
+              <h3 id="${f.id}-title">${headline(f.title)}</h3>
+              <p>${esc(f.text)}</p>
+            </div>
+            ${screenshot(f.shot, f.alt)}
+          </div>
+        </section>`,
+          )
+          .join('\n\n        ')}
+      </div>
+
+      <section class="section" id="compare" aria-labelledby="compare-title">
         <div class="wrap">
-          <h2 id="features-title">What you get</h2>
-          <ul class="features">
-            ${content.features
-              .map((f) => `<li class="kind-${f.kind}"><h3>${esc(f.title)}</h3><p>${esc(f.text)}</p></li>`)
+          <h2 id="compare-title">${headline(content.headings.compare)}</h2>
+          <div class="table-scroll" role="region" aria-labelledby="compare-title" tabindex="0">
+            <table class="compare">
+              <caption>${esc(content.compare.caption)}</caption>
+              <thead>
+                <tr><td></td>${content.compare.columns.map((c, i) => `<th scope="col"${i ? '' : ' class="us"'}>${esc(c)}</th>`).join('')}</tr>
+              </thead>
+              <tbody>
+                ${content.compare.rows
+                  .map((r) => `<tr><th scope="row">${esc(r.label)}</th>${r.cells.map((c, i) => compareCell(c, i === 0)).join('')}</tr>`)
+                  .join('\n                ')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="section tint-do" id="plans" aria-labelledby="plans-title">
+        <div class="wrap">
+          <h2 id="plans-title">${headline(content.headings.plans)}</h2>
+          <p class="section-intro">${esc(content.plans.intro)}</p>
+          <ul class="plans">
+            ${content.plans.tiers
+              .map(
+                (t) => `<li class="plan">
+              <h3>${esc(t.name)}</h3>
+              <p class="plan-price">${esc(t.price)}</p>
+              <p class="plan-note">${esc(t.note)}</p>
+              <ul class="plan-perks">
+                ${t.perks.map((p) => `<li>${esc(p)}</li>`).join('\n                ')}
+              </ul>
+            </li>`,
+              )
               .join('\n            ')}
           </ul>
         </div>
       </section>
 
-      <section class="section" aria-labelledby="faq-title">
+      <section class="section" id="faq" aria-labelledby="faq-title">
         <div class="wrap narrow">
-          <h2 id="faq-title">Questions and answers</h2>
-          <dl class="faq">
-            ${content.faq.map(({ q, a }) => `<div><dt>${esc(q)}</dt><dd>${esc(a)}</dd></div>`).join('\n            ')}
-          </dl>
+          <h2 id="faq-title">${headline(content.headings.faq)}</h2>
+          <div class="faq">
+            ${content.faq.map(({ q, a }) => `<details><summary>${esc(q)}</summary><p>${esc(a)}</p></details>`).join('\n            ')}
+          </div>
         </div>
       </section>
 
-      <section class="section section-alt cta" aria-labelledby="cta-title">
+      <section class="section cta tint-eats" aria-labelledby="cta-title">
         <div class="wrap">
-          <h2 id="cta-title">Turn your saved posts into plans</h2>
+          <h2 id="cta-title">${headline(content.headings.cta)}</h2>
+          <p class="section-intro">${esc(content.headings.ctaText)}</p>
           ${stores(`Get ${config.name}`, 'cta')}
         </div>
       </section>`;
@@ -425,7 +525,7 @@ const llms = `# ${config.name}
 
 > ${content.valueProp}
 
-${config.name} is a mobile app for iPhone (iOS) and Android. It is free to download.
+${config.name} is a mobile app for iPhone (iOS) and Android. ${content.trust.join('. ')}.
 
 ## Get the app
 
@@ -439,7 +539,21 @@ ${content.steps.map((s, i) => `${i + 1}. ${s.title}: ${s.text}`).join('\n')}
 
 ## Features
 
-${content.features.map((f) => `- ${f.title}: ${f.text}`).join('\n')}
+${content.features.map((f) => `- ${plain(f.title)} ${f.text}`).join('\n')}
+
+## ${plain(content.headings.compare)}
+
+${content.compare.caption}
+
+| | ${content.compare.columns.join(' | ')} |
+|---|${content.compare.columns.map(() => '---').join('|')}|
+${content.compare.rows.map((r) => `| ${r.label} | ${r.cells.join(' | ')} |`).join('\n')}
+
+## Plans
+
+${content.plans.intro}
+
+${content.plans.tiers.map((t) => `- ${t.name} (${t.price}. ${t.note}): ${t.perks.join('; ')}.`).join('\n')}
 
 ## FAQ
 

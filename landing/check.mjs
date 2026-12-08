@@ -41,7 +41,10 @@ for (const type of ['Organization', 'WebSite', 'MobileApplication', 'FAQPage']) 
 const app = graph.find((n) => n['@type'] === 'MobileApplication');
 check(app?.offers?.price === '0', 'JSON-LD: MobileApplication offer price should be 0');
 const faqLd = graph.find((n) => n['@type'] === 'FAQPage')?.mainEntity ?? [];
-const faqHtml = [...html.matchAll(/<dt>([^<]*)<\/dt><dd>([^<]*)<\/dd>/g)].map((m) => [decode(m[1]), decode(m[2])]);
+const faqHtml = [...html.matchAll(/<details><summary>([^<]*)<\/summary><p>([^<]*)<\/p><\/details>/g)].map((m) => [
+  decode(m[1]),
+  decode(m[2]),
+]);
 check(faqHtml.length === content.faq.length, `FAQ: ${faqHtml.length} visible Q&As, expected ${content.faq.length}`);
 faqHtml.forEach(([q, a], i) => {
   check(faqLd[i]?.name === q && faqLd[i]?.acceptedAnswer?.text === a, `FAQ ${i + 1}: JSON-LD differs from the page`);
@@ -122,25 +125,37 @@ if (existsSync(appTypes)) {
     `content.categories (${content.categories.join(', ')}) differs from the app's KIND_LABELS (${appLabels.join(', ')})`,
   );
 }
-const shot = readFileSync(join(root, 'og', 'home.html'), 'utf8');
-const shotNames = [
-  ...[...shot.matchAll(/class="tile [^"]*">.*?<b>([^<]+)<\/b>/g)].map((m) => m[1]),
-  ...[...shot.matchAll(/<small>([^<·]+?) · /g)].map((m) => m[1]),
-];
-check(shotNames.length > 0, 'og/home.html: found no category tiles');
-for (const name of new Set(shotNames)) {
-  check(content.categories.includes(name), `og/home.html: "${name}" is not a current category`);
-}
-const heroAlt = decode(html.match(/<picture class="hero-shot">[\s\S]*?<img [^>]*alt="([^"]*)"/)?.[1] ?? '');
-for (const name of new Set(shotNames.slice(0, 4))) {
-  check(heroAlt.includes(name), `hero alt text does not name the "${name}" tile in og/home.html`);
-}
 const sitePages = readdirSync(join(root, 'dist'), { recursive: true }).filter((f) => /\.(html|txt|xml)$/.test(f));
 for (const name of content.retiredCategories) {
   const word = new RegExp(`\\b${name}\\b`);
   for (const path of sitePages) check(!word.test(decode(read(path))), `${path}: uses retired category "${name}"`);
-  check(!word.test(shot), `og/home.html: uses retired category "${name}"`);
 }
+
+// Screenshots (HAN-196): every image has alt text and a size (no layout shift), every file it names exists, and only
+// the hero loads eagerly.
+const imgs = [...html.split('<main')[1].matchAll(/<img ([^>]*)>/g)].map((m) => m[1]);
+check(imgs.length === content.features.length + 1, `home: ${imgs.length} screenshots, expected ${content.features.length + 1}`);
+imgs.forEach((img, i) => {
+  check(/\balt="[^"]{20,}"/.test(img), `home: screenshot ${i + 1} needs real alt text`);
+  check(/\bwidth="\d+" height="\d+"/.test(img), `home: screenshot ${i + 1} needs width and height`);
+  check(i === 0 ? /fetchpriority="high"/.test(img) : /loading="lazy"/.test(img), `home: screenshot ${i + 1} loading`);
+});
+for (const [, file] of html.matchAll(/(\/assets\/shots\/[\w-]+\.(?:avif|webp))/g)) {
+  check(existsSync(join(root, 'dist', file)), `home: ${file} is missing`);
+}
+
+// The comparison is a real table: a caption, column and row headers, and one cell per column in every row.
+const table = html.match(/<table class="compare">[\s\S]*?<\/table>/)?.[0] ?? '';
+check(/<caption>[^<]+<\/caption>/.test(table), 'compare: table needs a <caption>');
+check((table.match(/<th scope="col"/g) ?? []).length === content.compare.columns.length, 'compare: column headers');
+const tableRows = [...table.matchAll(/<tr><th scope="row">[\s\S]*?<\/tr>/g)].map((m) => m[0]);
+check(tableRows.length >= 5 && tableRows.length <= 7, `compare: ${tableRows.length} rows, expected 5 to 7`);
+for (const row of tableRows) {
+  check((row.match(/<td/g) ?? []).length === content.compare.columns.length, 'compare: a row is missing a cell');
+}
+
+// Never show a Premium price before the board confirms it (docs/premium.md). Prices come from the store at launch.
+check(!/[$€£]\s?\d/.test(decode(html.split('<main')[1])), 'home: shows a price; Premium is not on sale yet');
 
 // Text contrast ≥ 4.5:1 in every colour scheme the stylesheet defines.
 const css = readFileSync(join(root, 'src', 'styles.css'), 'utf8');
@@ -172,6 +187,8 @@ const ratio = (a, b) => {
 const textPairs = [
   ['text', 'bg'], ['text', 'bg-alt'], ['muted', 'bg'], ['muted', 'bg-alt'], ['link', 'bg'], ['link', 'bg-alt'],
   ['store-text', 'store-bg'],
+  // Section tints (HAN-196) carry body text, muted text and links.
+  ...['tint-eats', 'tint-travel', 'tint-recipes', 'tint-do'].flatMap((t) => [['text', t], ['muted', t], ['link', t]]),
 ];
 for (const [name, v] of Object.entries(schemes)) {
   for (const [fg, bg] of textPairs) {
