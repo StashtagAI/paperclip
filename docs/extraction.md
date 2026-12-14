@@ -71,3 +71,10 @@ Run tests: `node --experimental-strip-types supabase/functions/process-link/test
 - **Expiry:** 30 days, checked on read. Unsorted / `needs_capture` / failed runs are never cached.
 - **Measuring:** `process_events` stage `source_cache`, `detail.hit`. Hit rate = hits / rows.
 - Short links (`vm.tiktok.com/...`) are not resolved and only match themselves.
+
+## HAN-17 accuracy work (status)
+- **Not measured yet:** the 9-post baseline needs a live `ANTHROPIC_API_KEY`; the agent shell had none (empty). No accuracy, search-count or cost numbers exist.
+- **Recipe page (pumpkin truffles):** the linked page parses fine (JSON-LD Recipe, 9 ingredients, 6 steps, fetched from outside Supabase). The failure was in grounding: the linked entity was matched by exact name ("Healthy Pumpkin Truffles (dairy-free)" != "Pumpkin truffles"). Recipes now match a single Recipe whose title contains every word of the item name; ambiguous matches are ignored. JSON-LD text is HTML-entity decoded. Not verified from inside the deployed function (a Cloudflare block of Supabase egress is still possible).
+- **St. Moritz:** `process_events` has no `extract` rows (only 2 sweep rows), so the dropped names are unseen. Likely cause: grounding of @handle venues named with extra words ("Carlton Hotel St. Moritz" vs `@carltonstmoritz`); generic words (hotel, restaurant, cafe, bar, grill, the, and) are now ignored for the handle comparison. Unconfirmed until a live run.
+- **Search addresses:** an address from search is kept only if it has a digit and the source page's URL or title names the place; contact/about/region pages count only if the place name is in the host.
+- **Live RLS test (rolled back):** `link_feedback` and `process_events` policies and the snapshot trigger behave as designed (other-user/other-link inserts blocked, client snapshot overwritten, `up`+reason rejected, client may insert only `source='client'` events for own links, `sweep_stuck_links` not callable by users).
