@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { FocusNote } from '@/components/focus-note';
 import { Screen } from '@/components/screen';
 import { TextField } from '@/components/text-field';
 import { ThemedText } from '@/components/themed-text';
@@ -16,10 +17,11 @@ import { recognizeText } from '@/lib/capture/ocr';
 import { readPostImage } from '@/lib/capture/post-images';
 import { recordingText, recordingTranscript } from '@/lib/capture/recording';
 import { downloadModel, isModelDownloaded, MODEL_LABEL } from '@/lib/capture/transcribe';
-import { buildCard, fetchLink } from '@/lib/data';
+import { buildCard, fetchLink, retryAnalysis } from '@/lib/data';
 import { dedupeLines } from '@/lib/capture/lines';
 import { shortUrl } from '@/lib/link-summary';
 import { PLATFORM_LABELS, type Captured } from '@/lib/types';
+import { canRetryVideo, retriedCopy, retryOutcome } from '@/lib/video-retry';
 
 const native = Platform.OS !== 'web';
 const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
@@ -45,6 +47,9 @@ export default function CaptureScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [building, setBuilding] = useState(false);
+  // Retry analysis (HAN-207): the run in flight, then what came of it (focused where the button was).
+  const [retrying, setRetrying] = useState(false);
+  const [retryNote, setRetryNote] = useState<string | null>(null);
   const nextId = useRef(0);
 
   const add = (segment: Omit<Segment, 'id'>) => {
@@ -65,6 +70,8 @@ export default function CaptureScreen() {
     add({ source: 'fetched_caption', label: 'Read from the link', status: 'ready', text: fetched });
   }, [fetched]);
   const fetchReason = link.data?.error === 'needs_capture' ? link.data.raw_content?.fetch?.reason : undefined;
+  const fetchCopy = link.data?.raw_content?.fetch?.retry_video ? retriedCopy(fetchReason) : fetchReason && FETCH_COPY[fetchReason];
+  const offerRetry = !!link.data && canRetryVideo(link.data) && !retryNote;
 
   // HAN-126: an image post's list is in its pictures. Read them on this phone first (free); if that gets too little text,
   // process-link reads the same pictures with vision. Either way the card is built without more taps.
@@ -175,6 +182,26 @@ export default function CaptureScreen() {
   const captured = toCaptured(segments);
   const working = segments.some((s) => s.status === 'working');
 
+  async function onRetry() {
+    setError(null);
+    setRetrying(true);
+    AccessibilityInfo.announceForAccessibility('Retrying analysis. Reading the video…');
+    try {
+      const out = retryOutcome(await retryAnalysis(linkId));
+      AccessibilityInfo.announceForAccessibility(out.message);
+      if (out.go === 'card') return router.replace({ pathname: '/card/[linkId]', params: { linkId } });
+      setRetryNote(out.message);
+      link.refresh();
+    } catch (e) {
+      console.warn('[process-link]', (e as Error).message);
+      const m = 'Couldn’t reach the server to retry. Check your connection and try again.';
+      setError(m);
+      AccessibilityInfo.announceForAccessibility(m);
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   function onBuild() {
     setBuilding(true);
     // Don't wait for the run (extraction + lookups can take a while): the review screen follows it live. If the call
@@ -192,7 +219,7 @@ export default function CaptureScreen() {
           size="large"
           onPress={onBuild}
           loading={building}
-          disabled={working || !hasText(captured)}
+          disabled={working || retrying || !hasText(captured)}
         />
       }>
       <Stack.Screen options={{ title: 'Add what the post says' }} />
@@ -208,7 +235,27 @@ export default function CaptureScreen() {
           />
         </View>
       ) : null}
-      {fetchReason && FETCH_COPY[fetchReason] ? <ThemedText>{FETCH_COPY[fetchReason]}</ThemedText> : null}
+      {fetchCopy ? <ThemedText>{fetchCopy}</ThemedText> : null}
+      {offerRetry ? (
+        <View style={styles.actions}>
+          <ThemedText themeColor="textSecondary">
+            Or we can try once more: we’ll listen to the video and read the text on screen. You can do this once for each post.
+          </ThemedText>
+          <Button
+            title="Retry analysis"
+            variant="secondary"
+            accessibilityHint="Reads the video’s speech and on-screen text. Once per post."
+            loading={retrying}
+            onPress={onRetry}
+          />
+          {retrying ? (
+            <ThemedText type="small" themeColor="textSecondary" accessibilityLiveRegion="polite">
+              Reading the video… This can take a minute or two.
+            </ThemedText>
+          ) : null}
+        </View>
+      ) : null}
+      {retryNote ? <FocusNote message={retryNote} /> : null}
       <ThemedText themeColor="textSecondary">
         {native
           ? 'Add screenshots of the expanded caption, a screen recording of the reel, or paste the caption. One is enough; more helps. Pictures and video stay on this phone, only the text is sent.'

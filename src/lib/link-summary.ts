@@ -29,6 +29,7 @@ const REASONS: Record<string, string> = {
   empty_caption: 'No caption to read',
   no_items: 'The caption names no places or recipes',
   recipe_incomplete: 'The recipe’s ingredients and steps weren’t found',
+  no_video: 'Couldn’t read the video',
   timeout: 'Reading it took too long',
 };
 
