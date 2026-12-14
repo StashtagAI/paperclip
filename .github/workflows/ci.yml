@@ -24,6 +24,9 @@ jobs:
       # HAN-46: other users' link_id and prompt-injection fixtures against the process-link handler.
       - run: node --experimental-strip-types supabase/functions/process-link/security.test.ts
       - run: node --experimental-strip-types supabase/functions/process-link/source-cache.test.ts
+      # HAN-207: Retry analysis (retry_video), once per link; and the video stages it forces on.
+      - run: node --experimental-strip-types supabase/functions/process-link/retry.test.ts
+      - run: node --experimental-strip-types supabase/functions/process-link/video.test.ts
       # HAN-83: Google rating and hours for Eats items.
       - run: node --experimental-strip-types supabase/functions/place-details/test.ts
       # HAN-100: landing waitlist function (validation, honeypot, dedupe reply, origin check).
