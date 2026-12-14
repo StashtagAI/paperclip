@@ -1,7 +1,8 @@
 // process-link request handler, served by index.ts. POST {link_id, captured?:{caption?,transcript?,ocr?}}.
 // With captured text (from the capture screen) it extracts from that. Without, it first fetches the post's caption
 // (fetch-caption.ts, HAN-18); if that fails or yields no items the link goes back to "pending" with
-// error "needs_capture" and the app opens the capture screen.
+// error "needs_capture" and the app opens the capture screen. POST {link_id, retry_video:true} is "Retry analysis"
+// (HAN-207): a needs-more link is fetched again with both video stages forced on, once per link (retry.ts).
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { processCaptured, type Result } from "./pipeline.ts";
 import { publicRaw, SOURCE_CACHE_DAYS, type SourceCache, sourceKey } from "./source-cache.ts";
@@ -18,6 +19,7 @@ import { MODEL } from "./extract.ts";
 import type { LinkedData, ResolveFn } from "./linked.ts";
 import { readImages, storedImageRefs } from "./images.ts";
 import { videoReader, type VideoReader, type VideoRef } from "./video.ts";
+import { videoRetryBlock } from "./retry.ts";
 import { book, bookVideo, costDetail, limitsFromEnv, type Meter, meteredFetch, newMeter } from "./quota.ts";
 
 const CACHE_DAYS = 30;
@@ -63,10 +65,13 @@ async function sendAlert(env: HandlerDeps["env"], fetchFn: typeof fetch, kind: s
 }
 
 async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: HandlerDeps, run: Run): Promise<Response> {
-  const { link_id, captured: sent } = await req.json().catch(() => ({}));
+  const { link_id, captured: sent, retry_video } = await req.json().catch(() => ({}));
   if (typeof link_id !== "string" || !UUID.test(link_id)) return json({ error: "link_id required" }, 400);
+  const retryVideo = retry_video === true;
+  // A retry reads the post itself; text from the phone goes through the capture screen's Build card instead.
+  if (retryVideo && sent !== undefined) return json({ error: "retry_video takes no captured text" }, 400);
 
-  const { data: link, error: le } = await db.from("links").select("id,url,user_id,status,raw_content").eq("id", link_id).single();
+  const { data: link, error: le } = await db.from("links").select("id,url,user_id,status,error,raw_content,video_retry_at").eq("id", link_id).single();
   if (le || !link) return json({ error: "link not found" }, 404);
   // The app calls this directly with the user's session (HAN-7). verify_jwt only proves the token is valid (the anon
   // key is too), so check that the caller owns the link before spending model/lookup calls or touching its rows.
@@ -98,42 +103,49 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     pending.push(event(...a));
     if (a[1] && STAGE_AFTER[a[0]]) setStage(STAGE_AFTER[a[0]]);
   };
-  const fail = async (code: string, http = 200) => {
+  const fail = async (code: string, http = 200, patch: Record<string, unknown> = {}) => {
     await Promise.allSettled(pending);
     await event("final", false, Date.now() - t00, { status: "failed", error: code });
-    await db.from("links").update({ status: "failed", error: code }).eq("id", link_id);
+    await db.from("links").update({ status: "failed", error: code, ...patch }).eq("id", link_id);
     return json({ status: "failed", error: code }, http);
   };
 
   // Server-side re-validation: never trust the client check.
   const postUrl = parseAllowedUrl(link.url);
   if (!postUrl) return await fail("url_not_allowed");
+  const retryBlock = retryVideo ? videoRetryBlock(link) : null;
+  if (retryBlock) return json({ error: retryBlock }, 409);
   // HAN-126: the phone read an image post's pictures on-device and got too little, so ask for the vision read. The
   // images are the ones stored from the fetch (never a client-sent URL).
   const wantImages = (sent as { read_images?: unknown } | undefined)?.read_images === true;
-  const fetching = !buildContent(link.url, sent) && !wantImages;
+  const fetching = retryVideo || (!buildContent(link.url, sent) && !wantImages);
   // Atomic claim: a double tap (or a retry while a run is in flight) must not start a second run.
   // raw_content.reading lets the app show "Reading the post…" until the caption is in. With captured text the earlier
   // raw_content (the fetched caption the capture screen pre-fills from) is kept, minus any stage from a previous run.
   raw = fetching ? { reading: true, stage: "reading" } : { ...(link.raw_content ?? {}), reading: false, stage: "finding" };
-  const { data: claimed } = await db.from("links")
-    .update({ status: "processing", error: null, raw_content: raw })
-    .eq("id", link_id).not("status", "in", `(${UNCLAIMABLE.join(",")})`).select("id");
+  // A retry also takes its one use here, only while it is unused and the link still needs more (HAN-207).
+  let claim = db.from("links")
+    .update({ status: "processing", error: null, raw_content: raw, ...(retryVideo ? { video_retry_at: new Date().toISOString() } : {}) })
+    .eq("id", link_id).not("status", "in", `(${UNCLAIMABLE.join(",")})`);
+  if (retryVideo) claim = claim.is("video_retry_at", null).eq("status", "pending").eq("error", "needs_capture");
+  const { data: claimed } = await claim.select("id");
   if (!claimed?.length) {
     // A done link is never re-run: each run can spend on extraction, Places and web search for up to MAX_ITEMS items.
     // To read a post again the user adds it again, which creates a new link and goes through the quota (HAN-37).
-    return json({ error: claimBlock(link.status) ?? "already_processing" }, 409);
+    return json({ error: claimBlock(link.status) ?? (retryVideo ? "video_retry_used" : "already_processing") }, 409);
   }
+  // Refused before anything was spent (allowance, quota): give the retry back so it can be used once that clears.
+  const unspent = retryVideo ? { video_retry_at: null } : {};
 
   // HAN-132: the plan's monthly stash allowance (free cap, Premium fair-use ceiling), before any paid call. Fails closed.
   const { data: allowance, error: ae } = await db.rpc("claim_stash_allowance", { p_user: link.user_id, p_link: link_id });
   if (ae || !allowance) {
     console.error(`[process-link] allowance check failed: ${ae?.message}`);
-    return await fail("quota_unavailable");
+    return await fail("quota_unavailable", 200, unspent);
   }
   if (!allowance.allowed) {
     await event("allowance", false, undefined, allowance);
-    return await fail("monthly_limit", 429);
+    return await fail("monthly_limit", 429, unspent);
   }
 
   // HAN-129: a post someone already stashed is read once. Only for runs the server fetches itself: text the user sent
@@ -164,10 +176,10 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     });
     if (qe || !q) {
       console.error(`[process-link] quota check failed: ${qe?.message}`);
-      return await fail("quota_unavailable");
+      return await fail("quota_unavailable", 200, unspent);
     }
     if (q.alert) await sendAlert(env, fetchFn, q.alert, link.user_id, q);
-    if (!q.allowed) return await fail(q.reason, 429);
+    if (!q.allowed) return await fail(q.reason, 429, unspent);
   }
   const meter = run.meter;
   run.record = () => event("cost", meter.refused === 0, undefined, costDetail(meter));
@@ -181,7 +193,8 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     await db.from("links").update({
       status: "pending",
       error: "needs_capture",
-      raw_content: { fetch: { ...fetch, reason }, caption: caption ?? null, caption_source: caption ? "fetched" : null },
+      // has_video: whether Retry analysis (HAN-207) has a video to read.
+      raw_content: { fetch: { ...fetch, reason, has_video: !!video, ...(retryVideo ? { retry_video: true } : {}) }, caption: caption ?? null, caption_source: caption ? "fetched" : null },
     }).eq("id", link_id);
     return json({ status: "needs_capture", reason });
   };
@@ -240,8 +253,18 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     fetched = { ...fetched, video: via, video_cost_usd: reader.spent() };
     return true;
   };
-  if (fetching && !hit && !(captured as { caption?: string }).caption) await readVideo("transcribe");
-  if (fetching && !hit && !Object.keys(captured ?? {}).length && !(await readVideo("vision"))) {
+  if (retryVideo && !hit) {
+    // Retry analysis (HAN-207): both stages whatever the caption says. A post with no readable video stays needs-more.
+    fetched = { ...fetched, retry_video: true };
+    await event("retry_video", !!video, undefined, { has_video: !!video });
+    if (!video) return await needsCapture("no_video", fetched, (captured as { caption?: string }).caption);
+    await readVideo("transcribe");
+    await readVideo("vision");
+  } else if (fetching && !hit) {
+    if (!(captured as { caption?: string }).caption) await readVideo("transcribe");
+    if (!Object.keys(captured ?? {}).length) await readVideo("vision");
+  }
+  if (fetching && !hit && !Object.keys(captured ?? {}).length) {
     return await needsCapture("empty_caption", { ms: 0, cost_usd: meter.usd, tried: ["apify_instagram"] });
   }
 
@@ -272,9 +295,9 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     const pdeps = { apiKey: env("ANTHROPIC_API_KEY")!, fetchFn: paidFetch, lookup: base === stubLookup ? base : cachedLookup(base, cache), search: sBase === stubSearch ? sBase : cachedSearch(sBase, sCache), linked: pinLinked, resolveFn, log: (m) => console.log(`[process-link] ${m}`), event: sink, deadline: t00 + 110_000 };
     let r: Result = hit ? { ok: true, extraction: hit.extraction, raw_content: { ...hit.raw_content } } : await processCaptured(link.url, captured, pdeps);
     // Caption (or transcript) named nothing, or named a recipe with no ingredients or steps (HAN-204): try the next,
-    // dearer video stage once, then re-extract.
+    // dearer video stage once, then re-extract. A retry has read both already.
     const thin = (x: Result) => x.ok && ("unsorted" in x || recipeLacksDetails(x.extraction));
-    while (fetching && !hit && r.ok && thin(r) && video) {
+    while (fetching && !hit && !retryVideo && r.ok && thin(r) && video) {
       const hasTranscript = !!(captured as { transcript?: string })?.transcript;
       const hasOcr = !!(captured as { ocr?: string })?.ocr;
       if (hasOcr || !(await readVideo(hasTranscript ? "vision" : "transcribe"))) break;
