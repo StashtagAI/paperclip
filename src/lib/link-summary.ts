@@ -28,6 +28,7 @@ const REASONS: Record<string, string> = {
   not_available: 'Couldn’t open it, it may be private',
   empty_caption: 'No caption to read',
   no_items: 'The caption names no places or recipes',
+  recipe_incomplete: 'The recipe’s ingredients and steps weren’t found',
   timeout: 'Reading it took too long',
 };
 

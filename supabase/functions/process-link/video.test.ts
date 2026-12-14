@@ -77,4 +77,29 @@ for (const [name, e, v, why] of [
   const m = mock([[/cdninstagram/, mp4], [/api\.openai\.com/, () => new Response("no", { status: 429 })]]);
   assert.deepEqual(await videoReader(ref, keys, m.fn).read("transcribe"), { skipped: "transcribe_429" });
 }
+// Gemini default is the 3.5 flash-lite model; a list answer is merged, not a crash
+{
+  const m = mock([[/cdninstagram/, mp4], [/generativelanguage/, () => gem([{ speech: "a", on_screen_text: "x" }, { speech: "b", on_screen_text: "" }])]]);
+  const r = await videoReader(ref, keys, m.fn).read("vision");
+  assert.deepEqual("via" in r && r.captured, { transcript: "a\nb", ocr: "x" });
+  assert.ok(m.calls.some((u) => u.includes("models/gemini-3.5-flash-lite:")));
+}
+
+// Home PC first for the vision stage (HAN-204): free, falls back to Gemini when off, busy, slow, erroring or empty
+{
+  const local = env({ ...{ OPENAI_API_KEY: "o", GEMINI_API_KEY: "g" }, LOCAL_VIDEO_URL: "https://pc.example.com/", LOCAL_VIDEO_TOKEN: "t", LINK_FETCH_VIDEO_LOCAL: "true" });
+  const ok = mock([[/pc\.example\.com\/read/, () => Response.json({ on_screen_text: "1. Sereni Tea" })]]);
+  const r = await videoReader(ref, local, ok.fn).read("vision");
+  assert.deepEqual("via" in r && r.captured, { transcript: undefined, ocr: "1. Sereni Tea" });
+  assert.equal("via" in r && r.cost_usd, 0);
+  assert.equal(ok.calls.length, 1); // no download here, no Gemini
+  for (const [name, route] of [["busy", () => new Response("busy", { status: 503 })], ["empty", () => Response.json({ on_screen_text: "" })], ["offline", () => { throw new Error("down"); }]] as const) {
+    const m = mock([[/pc\.example\.com/, route], [/cdninstagram/, mp4], [/generativelanguage/, () => gem({ speech: "", on_screen_text: "cloud" })]]);
+    const c = await videoReader(ref, local, m.fn).read("vision");
+    assert.equal("via" in c && c.captured.ocr, "cloud", name);
+  }
+  const off = mock([[/cdninstagram/, mp4], [/generativelanguage/, () => gem({ on_screen_text: "cloud" })]]);
+  await videoReader(ref, env({ GEMINI_API_KEY: "g", LOCAL_VIDEO_URL: "https://pc.example.com", LOCAL_VIDEO_TOKEN: "t" }), off.fn).read("vision");
+  assert.ok(!off.calls.some((u) => u.includes("pc.example.com")), "flag off");
+}
 console.log("video tests passed");
