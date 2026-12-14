@@ -1,0 +1,9 @@
+# One Instagram reel URL per line (lines starting with # are ignored). Aim for 10-20, a mix of:
+#   - speech only, speech + on-screen text, on-screen text only, music only, 30 s / 60 s / 90 s long.
+# These 6 are real reels from the extraction benchmark (fixtures/benchmark/posts.json); add more of your own.
+https://www.instagram.com/reel/Dekc5q8tzCb/
+https://www.instagram.com/reel/DeasMntR-1R/
+https://www.instagram.com/reel/DYpWEUxRRr9/
+https://www.instagram.com/reel/DfFLlVvR3TB/
+https://www.instagram.com/reel/De-eQaKugYh/
+https://www.instagram.com/reel/Db9jK1FqDIS/

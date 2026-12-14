@@ -1,7 +1,8 @@
 // Video fallback (HAN-88): when a post's caption is empty or names no items, read what the video says. The Apify result
 // already carries the video URL. Order, cheapest first: (A) download once, transcribe the audio; (B) only if A's text
-// gave no items, send the same bytes to a video model that also reads on-screen text. Nothing here runs unless
-// LINK_FETCH_VIDEO is on and the matching API key secret exists. Failures return null; they never fail the link.
+// gave no items, read the on-screen text: first on the home PC (HAN-204, free; frames only, no upload), then the same
+// bytes to a video model. Nothing here runs unless LINK_FETCH_VIDEO is on and the matching API key secret exists.
+// Failures return null; they never fail the link.
 import type { Captured } from "./retrieval.ts";
 
 type Env = (k: string) => string | undefined;
@@ -16,7 +17,11 @@ export const VIDEO_LIMITS = {
   /** per-video spend cap in USD (the board's $0.10) */
   maxUsd: 0.10,
   timeoutMs: 45_000,
+  /** the home PC gets this long, so a slow or offline PC still leaves time for the cloud stage */
+  localTimeoutMs: 25_000,
 };
+
+export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
 // List prices, NOT yet checked against a real invoice (no keys were available when this was written). Override the
 // model with TRANSCRIBE_MODEL / GEMINI_MODEL. Estimates only; the caps need the right order of magnitude.
@@ -94,11 +99,39 @@ const VISION_PROMPT = `Transcribe this short video for a recommendation extracto
 {"speech": "<what is said, verbatim, in order>", "on_screen_text": "<all readable text shown in the video, in order>"}
 Copy words exactly. Do not summarize, translate, describe visuals or add anything that is not said or shown. Use "" when there is none.`;
 
+const clip = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 8_000) : "");
+
+/** {speech, on_screen_text} from a model or the PC. Models sometimes answer a list of objects: merge those, drop anything else. */
+export function textsFrom(raw: unknown): Captured {
+  const objs = (Array.isArray(raw) ? raw : [raw]).filter((o): o is Record<string, unknown> => !!o && typeof o === "object" && !Array.isArray(o));
+  const join = (k: string) => clip(objs.map((o) => clip(o[k])).filter(Boolean).join("\n"));
+  return { transcript: join("speech") || undefined, ocr: join("on_screen_text") || undefined };
+}
+
 export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: typeof fetch = fetch): VideoReader {
   let cost = 0;
   let bytes: Uint8Array | null | undefined;
   const skip = (skipped: string): VideoSkip => ({ skipped });
   const sec = video?.durationSec;
+
+  /** Home PC (tools/local-video/service.py): it downloads the reel itself and answers {on_screen_text, speech?}. Cost 0.
+   *  Off, busy, slow, erroring or empty all return null so the cloud stage runs as before. */
+  async function readLocal(url: string, t0: number): Promise<VideoRead | null> {
+    const base = env("LOCAL_VIDEO_URL")?.trim();
+    const token = env("LOCAL_VIDEO_TOKEN")?.trim();
+    if (!base || !token || !/^(1|true|on|yes)$/i.test(env("LINK_FETCH_VIDEO_LOCAL")?.trim() ?? "")) return null;
+    try {
+      const r = await fetchFn(`${base.replace(/\/+$/, "")}/read`, {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+        body: JSON.stringify({ url }),
+        signal: AbortSignal.timeout(VIDEO_LIMITS.localTimeoutMs),
+      });
+      if (!r.ok) return null; // 503 = busy
+      const captured = textsFrom(await r.json());
+      return captured.transcript || captured.ocr ? { via: "vision", captured, ms: Date.now() - t0, cost_usd: 0 } : null;
+    } catch { return null; }
+  }
 
   async function read(via: VideoVia): Promise<VideoRead | VideoSkip> {
     const t0 = Date.now();
@@ -107,6 +140,10 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
     // Unknown duration is refused: the cap exists to bound spend, so it cannot be skipped by omitting the field.
     if (sec == null) return skip("duration_unknown");
     if (sec > VIDEO_LIMITS.maxSeconds) return skip("too_long");
+    if (via === "vision") {
+      const local = await readLocal(video.url, t0);
+      if (local) return local;
+    }
     const key = via === "transcribe" ? env("OPENAI_API_KEY")?.trim() : env("GEMINI_API_KEY")?.trim();
     if (!key) return skip("no_key");
     const estimate = via === "transcribe"
@@ -131,7 +168,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
         return text ? { via, captured: { transcript: text }, ms: Date.now() - t0, cost_usd: estimate } : skip("empty_transcript");
       }
 
-      const model = env("GEMINI_MODEL")?.trim() || "gemini-2.5-flash";
+      const model = env("GEMINI_MODEL")?.trim() || DEFAULT_GEMINI_MODEL;
       const r = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": key },
@@ -143,9 +180,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
       });
       if (!r.ok) return skip(`vision_${r.status}`);
       const body = await r.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-      const parsed = JSON.parse(body.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}") as Record<string, unknown>;
-      const clip = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 8_000) : "");
-      const captured: Captured = { transcript: clip(parsed.speech) || undefined, ocr: clip(parsed.on_screen_text) || undefined };
+      const captured = textsFrom(JSON.parse(body.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"));
       return captured.transcript || captured.ocr ? { via, captured, ms: Date.now() - t0, cost_usd: estimate } : skip("empty_vision");
     } catch (e) {
       const n = (e as Error).name;

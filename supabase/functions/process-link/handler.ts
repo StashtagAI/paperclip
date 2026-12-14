@@ -12,7 +12,7 @@ import { cachedSearch, type SearchCache, searchFromEnv, stubSearch } from "./sea
 import { cachedLookup, lookupFromEnv, type PlaceCache, stubLookup } from "./lookup.ts";
 import { claimBlock, errorCode, UNCLAIMABLE } from "./errors.ts";
 import { findByName, splitNew } from "./merge.ts";
-import { groupRecipes } from "./recipe-groups.ts";
+import { groupRecipes, recipeLacksDetails } from "./recipe-groups.ts";
 import { groupShop } from "./shop-groups.ts";
 import { MODEL } from "./extract.ts";
 import type { LinkedData, ResolveFn } from "./linked.ts";
@@ -271,8 +271,10 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   try {
     const pdeps = { apiKey: env("ANTHROPIC_API_KEY")!, fetchFn: paidFetch, lookup: base === stubLookup ? base : cachedLookup(base, cache), search: sBase === stubSearch ? sBase : cachedSearch(sBase, sCache), linked: pinLinked, resolveFn, log: (m) => console.log(`[process-link] ${m}`), event: sink, deadline: t00 + 110_000 };
     let r: Result = hit ? { ok: true, extraction: hit.extraction, raw_content: { ...hit.raw_content } } : await processCaptured(link.url, captured, pdeps);
-    // Caption (or transcript) named nothing: try the next, dearer video stage once, then re-extract.
-    while (fetching && !hit && r.ok && "unsorted" in r && video) {
+    // Caption (or transcript) named nothing, or named a recipe with no ingredients or steps (HAN-204): try the next,
+    // dearer video stage once, then re-extract.
+    const thin = (x: Result) => x.ok && ("unsorted" in x || recipeLacksDetails(x.extraction));
+    while (fetching && !hit && r.ok && thin(r) && video) {
       const hasTranscript = !!(captured as { transcript?: string })?.transcript;
       const hasOcr = !!(captured as { ocr?: string })?.ocr;
       if (hasOcr || !(await readVideo(hasTranscript ? "vision" : "transcribe"))) break;
@@ -281,6 +283,8 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     if (!r.ok) return await fail(errorCode(r.error).code);
     // A fetched caption that names nothing (only hashtags, "recipe in bio"…): let the user add what the video says.
     if (fetched && "unsorted" in r) return await needsCapture("no_items", fetched, (captured as { caption?: string }).caption);
+    // A recipe with no ingredients or steps after the video was read is not a success: "needs more", not "done".
+    if (fetched && recipeLacksDetails(r.extraction)) return await needsCapture("recipe_incomplete", fetched, (captured as { caption?: string }).caption);
     // Server-fetched text only (see source-cache.ts); a failed write never fails the run.
     // A run that hit its budget skipped Places/search; do not hand that degraded result to everyone for 30 days.
     if (fetching && !hit && !("unsorted" in r) && meter.refused === 0) {

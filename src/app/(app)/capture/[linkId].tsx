@@ -26,6 +26,7 @@ const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
 
 const FETCH_COPY: Record<string, string> = {
   no_items: 'The caption doesn’t name any places, recipes or things to do. Add what the video says.',
+  recipe_incomplete: 'We found the recipe but not its ingredients or steps, even after reading the video. Add what the video says.',
   empty_caption: 'This post has no caption we could read. Add what the post says.',
   not_available: 'We couldn’t open this post (it may be private). Add what the post says.',
   timeout: 'Reading the post took too long. Add what the post says.',

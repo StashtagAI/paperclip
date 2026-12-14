@@ -33,3 +33,8 @@ export function groupRecipes(ex: Extraction): Extraction {
   const group = recipeGroup([ex.list_scope, ex.category, ...ex.items.map((i) => i.name), ...ex.tags]);
   return { ...ex, category: RECIPES_CATEGORY, list_scope: group };
 }
+
+/** HAN-204: a recipe post whose items all came out with neither ingredients nor steps (the caption said "link in bio"). */
+export function recipeLacksDetails(ex: Extraction): boolean {
+  return ex.kind === "recipes" && ex.items.length > 0 && ex.items.every((i) => !i.ingredients?.length && !i.steps?.length);
+}
