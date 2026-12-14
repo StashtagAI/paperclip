@@ -15,6 +15,18 @@ const words = (s: string) => s.toLowerCase().match(/\p{L}+/gu) ?? [];
 
 const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+/** Words that vary between how a model names a venue and how the author writes its @handle. */
+const GENERIC = new Set(["the", "hotel", "restaurant", "cafe", "bar", "grill", "and"]);
+const distinctive = (n: string) => n.split(" ").filter((w) => !GENERIC.has(w)).join("");
+
+/** Linked-site entity for an item: exact name, or (recipes) the page title contains every word of the item name, e.g. "Healthy Pumpkin Truffles (dairy-free)". */
+function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData | undefined {
+  const exact = linked.find((l) => l.name && norm(l.name) === n);
+  if (exact || kind !== "recipes") return exact;
+  const cands = linked.filter((l) => l.type === "Recipe" && l.name && n.split(" ").every((w) => norm(l.name!).split(" ").includes(w)));
+  return cands.length === 1 ? cands[0] : undefined; // ambiguous -> no match
+}
+
 /** Drop anything the captured text or linked data cannot back up. A plausible-but-wrong item is worse than an empty one. */
 export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped?: string[]): Extraction {
   const capture = norm([c.caption, c.transcript, c.ocr, c.source].filter(Boolean).join(" "));
@@ -22,9 +34,10 @@ export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped
   const items = [];
   for (const it of ex.items) {
     const n = norm(it.name);
-    const match = linked.find((l) => l.name && norm(l.name) === n);
+    const match = linkedMatch(n, ex.kind, linked);
     // @handles ("@badruttspalace") have no spaces, so also compare with spaces removed
-    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", ""));
+    const d = distinctive(n);
+    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", "")) || (d.length >= 6 && captureTight.includes(d));
     if (!n || (!inCapture && !match)) { dropped?.push(it.name); continue; }
     const g = { name: it.name, description: it.description } as typeof it;
     const sources: Record<string, "capture" | "linked_site" | "search" | "places_lookup"> = {};

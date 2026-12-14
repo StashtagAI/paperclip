@@ -34,15 +34,32 @@ Only include a field you actually read on a page whose URL you return as source_
 const str = (v: unknown, max: number) => typeof v === "string" && v.trim() && v.length <= max ? v.trim() : null;
 const list = (v: unknown) => Array.isArray(v) ? v.map((x) => str(x, 500)).filter((x): x is string => !!x).slice(0, 60) : [];
 
+const GENERIC_PAGE = /\/(contact|kontakt|impressum|about|imprint|directions|anfahrt|region|destination)[^/]*\/?$/i;
+const STOP = new Set(["the", "and", "hotel", "restaurant", "cafe", "bar", "grill", "house", "from", "with"]);
+const words = (s: string) => (s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").match(/[a-z0-9]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w));
+
+/** A search-sourced address is suspect: it needs a street number, and the page must be about this place (its title or URL names the place), not a region or umbrella site's contact page. */
+export function plausibleAddress(address: string, sourceUrl: string, itemName?: string, title?: string): boolean {
+  if (!/\d/.test(address)) return false;
+  if (!itemName) return true;
+  const hay = `${sourceUrl} ${title ?? ""}`.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9]+/g, "");
+  const tokens = words(itemName);
+  if (!tokens.length || !tokens.some((w) => hay.includes(w))) return false;
+  let path = ""; try { path = new URL(sourceUrl).pathname; } catch { return false; }
+  // a contact/about page is only trusted when the place name is in the host itself
+  if (GENERIC_PAGE.test(path)) { const host = new URL(sourceUrl).hostname.toLowerCase().replace(/[^a-z0-9]+/g, ""); return tokens.some((w) => host.includes(w)); }
+  return true;
+}
+
 /** Accept model output only when its source_url was actually returned by the search tool. */
-export function validateFill(raw: unknown, seen: Set<string>, want: string[]): SearchFill | null {
+export function validateFill(raw: unknown, seen: Set<string>, want: string[], itemName?: string, titles?: Map<string, string>): SearchFill | null {
   if (!raw || typeof raw !== "object") return null;
   const o = raw as Record<string, unknown>;
   const sourceUrl = str(o.source_url, 2000);
   if (!sourceUrl || !sourceUrl.startsWith("https://") || !seen.has(sourceUrl)) return null;
   const fill: SearchFill = { sourceUrl };
   const address = str(o.address, 300);
-  if (address && want.includes("address")) fill.address = address;
+  if (address && want.includes("address") && plausibleAddress(address, sourceUrl, itemName, titles?.get(sourceUrl))) fill.address = address;
   for (const k of ["ingredients", "steps"] as const) {
     const l = list(o[k]);
     if (l.length && want.includes(k)) fill[k] = l;
@@ -76,14 +93,15 @@ export function claudeSearch(apiKey: string, fetchFn: typeof fetch = fetch): Sea
       const searches = Math.min(Number(j.usage?.server_tool_use?.web_search_requests) || 0, MAX_SEARCHES_PER_CARD);
       if (j.stop_reason === "pause_turn") return { fill: null, searches }; // continuing would add searches
       const seen = new Set<string>();
+      const titles = new Map<string, string>();
       for (const b of blocks) {
-        if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (typeof r?.url === "string") seen.add(r.url);
+        if (b.type === "web_search_tool_result" && Array.isArray(b.content)) for (const r of b.content) if (typeof r?.url === "string") { seen.add(r.url); if (typeof r.title === "string") titles.set(r.url, r.title); }
         if (b.type === "text" && Array.isArray(b.citations)) for (const c of b.citations) if (typeof c?.url === "string") seen.add(c.url);
       }
       const text = blocks.filter((b) => b.type === "text").map((b) => b.text).join("");
       const m = text.match(/\{[\s\S]*\}/);
       if (!m) return { fill: null, searches };
-      try { return { fill: validateFill(JSON.parse(m[0]), seen, want), searches }; } catch { return { fill: null, searches }; }
+      try { return { fill: validateFill(JSON.parse(m[0]), seen, want, item.name, titles), searches }; } catch { return { fill: null, searches }; }
     },
   };
 }
