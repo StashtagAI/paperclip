@@ -1,9 +1,10 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, ActivityIndicator, Animated, type HostInstance, Linking, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Animated, Linking, Platform, StyleSheet, View } from 'react-native';
 
 import { Button } from '@/components/button';
+import { FocusNote } from '@/components/focus-note';
 import { ProgressSteps } from '@/components/progress-steps';
 import { Screen } from '@/components/screen';
 import { SharePostPanel } from '@/components/share-post';
@@ -257,7 +258,7 @@ export default function CardScreen() {
           }}
         />
       ) : chosen ? (
-        <ChosenNote key={chosen} message={chosen} />
+        <FocusNote key={chosen} message={chosen} />
       ) : null}
       {notSorted && link ? (
         <FilePanel
@@ -596,27 +597,6 @@ function FilePanel({ link, onDone }: { link: LinkDetail; onDone: (message: strin
           disabled={!!busy}
         />
       )}
-    </View>
-  );
-}
-
-/**
- * Where the post ended up after KindChoicePanel or FilePanel. The button that was pressed is gone, so screen reader and keyboard
- * focus move here instead of jumping to the top of the screen.
- */
-function ChosenNote({ message }: { message: string }) {
-  const ref = useRef<HostInstance>(null);
-  useEffect(() => {
-    const node = ref.current;
-    if (!node) return;
-    if (Platform.OS === 'web') (node as unknown as HTMLElement).focus?.();
-    else AccessibilityInfo.sendAccessibilityEvent(node, 'focus');
-  }, []);
-  return (
-    <View ref={ref} accessible tabIndex={-1} accessibilityLiveRegion="polite">
-      <ThemedText type="smallBold" themeColor="textSecondary">
-        {message}
-      </ThemedText>
     </View>
   );
 }

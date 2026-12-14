@@ -121,7 +121,17 @@ export type RawContent = {
   /** "fetched" when the caption was read from the link server-side rather than captured on the phone. */
   caption_source?: 'fetched' | null;
   /** Link-first fetch: how, how long, estimated cost, and why it fell back to capture. */
-  fetch?: { via?: string; ms?: number; cost_usd?: number; reason?: string; images?: string[] };
+  fetch?: {
+    via?: string;
+    ms?: number;
+    cost_usd?: number;
+    reason?: string;
+    images?: string[];
+    /** Whether the post had a video Retry analysis could read (HAN-207); absent on older links. */
+    has_video?: boolean;
+    /** This result came from Retry analysis (HAN-207). */
+    retry_video?: boolean;
+  };
   transcript?: string | null;
   ocr?: string | null;
   linked_sites?: string[];
@@ -135,7 +145,12 @@ export type RawContent = {
   recipe_details?: Record<string, { ingredients: string[]; steps: string[] }>;
 };
 
-export type LinkDetail = LinkRow & { raw_content: RawContent | null; dismissed_at: string | null };
+export type LinkDetail = LinkRow & {
+  raw_content: RawContent | null;
+  dismissed_at: string | null;
+  /** When Retry analysis was used; a link gets one (HAN-207). */
+  video_retry_at: string | null;
+};
 
 export type LinkItem = ItemRow & { list: Pick<ListRow, 'id' | 'name'> & { category: Pick<CategoryRow, 'kind' | 'name'> } };
 
