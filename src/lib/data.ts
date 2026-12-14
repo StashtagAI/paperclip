@@ -8,6 +8,7 @@ import type { ItemSources } from '@/lib/provenance';
 import { itemSearchFilter, likePattern } from '@/lib/search';
 import { instacartErrorMessage, type BuyLink, type InstacartRequest } from '@/lib/shop-links';
 import { supabase } from '@/lib/supabase';
+import type { RetryReply } from '@/lib/video-retry';
 import {
   KINDS,
   type Captured,
@@ -231,7 +232,7 @@ export async function submitLink(
 export async function fetchLink(linkId: string): Promise<LinkDetail> {
   const { data, error } = await supabase
     .from('links')
-    .select('id, url, platform, status, error, tags, created_at, raw_content, dismissed_at')
+    .select('id, url, platform, status, error, tags, created_at, raw_content, dismissed_at, video_retry_at')
     .eq('id', linkId)
     .single<LinkDetail>();
   if (error) throw error;
@@ -265,6 +266,21 @@ export async function buildCard(linkId: string, captured?: Captured): Promise<vo
   const status = (error as { context?: Response }).context?.status;
   if (status === 409) return; // already processing: the live status will pick it up
   if (status === 429) return; // over a usage limit (HAN-37): the link is marked failed with the reason
+  throw error;
+}
+
+/**
+ * Retry analysis (HAN-207): process-link reads the post again with the video read forced on, once per link. Waits for
+ * the run (up to about two minutes) and returns its reply, or the refusal's `{ error }` for a 4xx.
+ */
+export async function retryAnalysis(linkId: string): Promise<RetryReply> {
+  const { data, error } = await supabase.functions.invoke('process-link', { body: { link_id: linkId, retry_video: true } });
+  if (!error) return data as RetryReply;
+  const context = (error as { context?: Response }).context;
+  if (context && context.status >= 400 && context.status < 500) {
+    const body = (await context.json().catch(() => null)) as RetryReply | null;
+    if (body) return body;
+  }
   throw error;
 }
 
