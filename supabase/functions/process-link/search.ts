@@ -36,13 +36,13 @@ const list = (v: unknown) => Array.isArray(v) ? v.map((x) => str(x, 500)).filter
 
 const GENERIC_PAGE = /\/(contact|kontakt|impressum|about|imprint|directions|anfahrt|region|destination)[^/]*\/?$/i;
 const STOP = new Set(["the", "and", "hotel", "restaurant", "cafe", "bar", "grill", "house", "from", "with"]);
-const words = (s: string) => (s.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").match(/[a-z0-9]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w));
+const words = (s: string) => (s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").match(/[a-z0-9]+/g) ?? []).filter((w) => w.length >= 3 && !STOP.has(w));
 
 /** A search-sourced address is suspect: it needs a street number, and the page must be about this place (its title or URL names the place), not a region or umbrella site's contact page. */
 export function plausibleAddress(address: string, sourceUrl: string, itemName?: string, title?: string): boolean {
   if (!/\d/.test(address)) return false;
   if (!itemName) return true;
-  const hay = `${sourceUrl} ${title ?? ""}`.toLowerCase().normalize("NFD").replace(/[\\u0300-\\u036f]/g, "").replace(/[^a-z0-9]+/g, "");
+  const hay = `${sourceUrl} ${title ?? ""}`.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "").replace(/[^a-z0-9]+/g, "");
   const tokens = words(itemName);
   if (!tokens.length || !tokens.some((w) => hay.includes(w))) return false;
   let path = ""; try { path = new URL(sourceUrl).pathname; } catch { return false; }
