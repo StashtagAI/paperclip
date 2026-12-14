@@ -453,3 +453,23 @@ assert.match(errorCode({ message: "relation \"x\" does not exist" }).detail, /do
 assert.equal(validateExtraction({ kind: "eats", category: "c", items: Array.from({ length: 100 }, (_, i) => ({ name: `n${i}` })) }).items.length, MAX_ITEMS);
 assert.equal(buildContent("https://www.instagram.com/reel/a/", { caption: "x".repeat(60_000) })!.caption!.length, 20_000);
 console.log("HAN-55 ok");
+// HAN-17: recipe page title differs from the item name; handles vs generic words; HTML entities; suspicious search addresses
+{
+  const c = { platform: "instagram", url: IG, caption: "Pumpkin truffles https://x.example/p" } as never;
+  const lk = (name: string) => ({ url: "https://x.example/p", type: "Recipe", name, ingredients: ["12 dates"], steps: ["Soak"] });
+  const ex = { kind: "recipes" as const, category: "Recipes", list_scope: null, tags: [], items: [{ name: "Pumpkin truffles", description: "" }] };
+  const it = ground(ex, c, [lk("Healthy Pumpkin Truffles (dairy-free)")]).items[0];
+  assert.deepEqual(it.ingredients, ["12 dates"]);
+  assert.equal(it.sources?.steps, "linked_site");
+  assert.equal(ground(ex, c, [lk("Pumpkin Pie"), lk("Pumpkin Truffles Deluxe"), lk("Easy Pumpkin Truffles")]).items[0].ingredients, undefined); // ambiguous
+  const c2 = { platform: "instagram", url: IG, caption: "Dinner at @carltonstmoritz" } as never;
+  const t = { kind: "trips" as const, category: "Hotels", list_scope: null, tags: [], items: ["Carlton Hotel St. Moritz", "Hotel Eden"].map((name) => ({ name, description: "" })) };
+  assert.deepEqual(ground(t, c2, []).items.map((i) => i.name), ["Carlton Hotel St. Moritz"]);
+  assert.equal(parseJsonLd('<script type="application/ld+json">{"@type":"Recipe","name":"Mom&#039;s &amp; Dad&#039;s"}</script>', "u")[0].name, "Mom's & Dad's");
+  const { plausibleAddress } = await import("./search.ts");
+  assert.ok(plausibleAddress("Via Maistra 17, St. Moritz", "https://www.badruttspalace.com/en/hotel", "Badrutt's Palace", "Badrutt's Palace Hotel"));
+  assert.ok(!plausibleAddress("Arlberg Tourismus, Dorfstrasse 2, Lech", "https://www.lechzuers.com/contact", "Hotel Arlberg Lodge", "Contact"));
+  assert.ok(!plausibleAddress("St. Moritz", "https://www.badruttspalace.com/", "Badrutt's Palace")); // no street number
+  assert.ok(!plausibleAddress("Main St 1", "https://example.com/other", "Cafe Uno", "Something unrelated"));
+  console.log("ok han-17");
+}

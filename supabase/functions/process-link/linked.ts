@@ -104,7 +104,12 @@ async function readCapped(res: Response): Promise<string> {
 }
 
 const asArr = (v: unknown): unknown[] => (Array.isArray(v) ? v : v == null ? [] : [v]);
-const txt = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim().slice(0, 500) : undefined);
+const ENT: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+const decode = (s: string) => s.replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e: string) => {
+  if (e[0] === "#") { const c = e[1].toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10); return Number.isFinite(c) && c > 0 && c < 0x110000 ? String.fromCodePoint(c) : m; }
+  return ENT[e.toLowerCase()] ?? m;
+});
+const txt = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? decode(v.trim()).slice(0, 500) : undefined);
 
 function walk(node: unknown, out: Record<string, unknown>[]) {
   if (Array.isArray(node)) return node.forEach((n) => walk(n, out));
