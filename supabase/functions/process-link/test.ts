@@ -290,7 +290,18 @@ assert.equal(findByName([{ id: 1, name: "Denver" }], "Boulder"), undefined);
 console.log("merge ok");
 
 // ---- recipes file into Recipes › <meal> (HAN-124) ----
-import { groupRecipes, recipeGroup } from "./recipe-groups.ts";
+import { groupRecipes, recipeGroup, recipeLacksDetails } from "./recipe-groups.ts";
+{
+  // HAN-204: a recipe with no ingredients or steps is incomplete; anything with details, or not a recipe, is not.
+  const mk = (kind: "recipes" | "eats", items: { name: string; description: string; ingredients?: string[]; steps?: string[] }[]) =>
+    ({ kind, category: "c", list_scope: null, tags: [], items });
+  assert.equal(recipeLacksDetails(mk("recipes", [{ name: "Tea", description: "" }])), true);
+  assert.equal(recipeLacksDetails(mk("recipes", [{ name: "Tea", description: "", steps: [] }])), true);
+  assert.equal(recipeLacksDetails(mk("recipes", [{ name: "Tea", description: "", steps: ["Steep"] }])), false);
+  assert.equal(recipeLacksDetails(mk("recipes", [{ name: "A", description: "" }, { name: "B", description: "", ingredients: ["tea"] }])), false);
+  assert.equal(recipeLacksDetails(mk("eats", [{ name: "Cafe", description: "" }])), false);
+  assert.equal(recipeLacksDetails(mk("recipes", [])), false);
+}
 {
   const rec = (list_scope: string | null, category: string, names: string[], tags: string[] = []) =>
     groupRecipes({ kind: "recipes", category, list_scope, tags, items: names.map((name) => ({ name, description: "" })) });
