@@ -10,18 +10,21 @@ type Env = (k: string) => string | undefined;
 export interface VideoRef { url: string; durationSec?: number }
 
 export const VIDEO_LIMITS = {
-  maxSeconds: 90,
-  maxBytes: 25 * 1024 * 1024,
-  /** Gemini inline data: the request (base64, +33%) must stay under ~20 MB */
+  maxSeconds: 180,
+  /** download cap; OpenAI transcription takes at most `maxTranscribeBytes` of it */
+  maxBytes: 50 * 1024 * 1024,
+  maxTranscribeBytes: 25 * 1024 * 1024,
+  /** Gemini inline data: the request (base64, +33%) must stay under ~20 MB; bigger videos go through the Files API */
   maxVisionBytes: 14 * 1024 * 1024,
   /** per-video spend cap in USD (the board's $0.10) */
   maxUsd: 0.10,
-  timeoutMs: 45_000,
+  timeoutMs: 60_000,
   /** the home PC gets this long, so a slow or offline PC still leaves time for the cloud stage */
   localTimeoutMs: 25_000,
 };
 
 export const DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
+export const DEFAULT_TRANSCRIBE_MODEL = "gpt-transcribe";
 
 // List prices, NOT yet checked against a real invoice (no keys were available when this was written). Override the
 // model with TRANSCRIBE_MODEL / GEMINI_MODEL. Estimates only; the caps need the right order of magnitude.
@@ -59,7 +62,8 @@ export interface VideoRead {
   ms: number;
   cost_usd: number;
 }
-export type VideoSkip = { skipped: string };
+/** `detail` is a short provider error body (4xx only), for process_events; never shown to users */
+export type VideoSkip = { skipped: string; detail?: string };
 
 export interface VideoReader {
   /** null reason in `skipped` when the stage did not run or got nothing */
@@ -99,6 +103,47 @@ const VISION_PROMPT = `Transcribe this short video for a recommendation extracto
 {"speech": "<what is said, verbatim, in order>", "on_screen_text": "<all readable text shown in the video, in order>"}
 Copy words exactly. Do not summarize, translate, describe visuals or add anything that is not said or shown. Use "" when there is none.`;
 
+const GEMINI = "https://generativelanguage.googleapis.com";
+
+/** First 300 chars of an error body; a 4xx body says exactly what the provider rejected (model, format, size). */
+async function errBody(r: Response): Promise<string> {
+  try { return (await r.text()).replace(/\s+/g, " ").slice(0, 300); } catch { return ""; }
+}
+
+/** Gemini Files API (resumable upload): for videos too big to send inline. Returns the file uri, or a skip reason. */
+async function uploadGeminiFile(bytes: Uint8Array, key: string, fetchFn: typeof fetch, signal: AbortSignal): Promise<{ uri: string } | VideoSkip> {
+  const start = await fetchFn(`${GEMINI}/upload/v1beta/files`, {
+    method: "POST",
+    headers: {
+      "x-goog-api-key": key, "content-type": "application/json",
+      "x-goog-upload-protocol": "resumable", "x-goog-upload-command": "start",
+      "x-goog-upload-header-content-length": String(bytes.byteLength), "x-goog-upload-header-content-type": "video/mp4",
+    },
+    body: JSON.stringify({ file: { display_name: "reel" } }),
+    signal,
+  });
+  if (!start.ok) return { skipped: `upload_${start.status}`, detail: await errBody(start) };
+  const url = start.headers.get("x-goog-upload-url");
+  if (!url || new URL(url).hostname !== "generativelanguage.googleapis.com") return { skipped: "upload_no_url" };
+  const up = await fetchFn(url, {
+    method: "POST",
+    headers: { "x-goog-upload-offset": "0", "x-goog-upload-command": "upload, finalize", "content-length": String(bytes.byteLength) },
+    body: bytes,
+    signal,
+  });
+  if (!up.ok) return { skipped: `upload_${up.status}`, detail: await errBody(up) };
+  let file = (await up.json() as { file?: { name?: string; uri?: string; state?: string } }).file;
+  // video files are processed server side; generateContent needs state ACTIVE
+  for (let i = 0; i < 10 && file?.state === "PROCESSING" && file.name; i++) {
+    await new Promise((res) => setTimeout(res, 1500));
+    const g = await fetchFn(`${GEMINI}/v1beta/${file.name}`, { headers: { "x-goog-api-key": key }, signal });
+    if (!g.ok) return { skipped: `upload_${g.status}`, detail: await errBody(g) };
+    file = await g.json() as typeof file;
+  }
+  if (!file?.uri || (file.state && file.state !== "ACTIVE")) return { skipped: "upload_not_active", detail: file?.state };
+  return { uri: file.uri };
+}
+
 const clip = (v: unknown) => (typeof v === "string" ? v.trim().slice(0, 8_000) : "");
 
 /** {speech, on_screen_text} from a model or the PC. Models sometimes answer a list of objects: merge those, drop anything else. */
@@ -111,7 +156,7 @@ export function textsFrom(raw: unknown): Captured {
 export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: typeof fetch = fetch): VideoReader {
   let cost = 0;
   let bytes: Uint8Array | null | undefined;
-  const skip = (skipped: string): VideoSkip => ({ skipped });
+  const skip = (skipped: string, detail?: string): VideoSkip => (detail ? { skipped, detail } : { skipped });
   const sec = video?.durationSec;
 
   /** Home PC (tools/local-video/service.py): it downloads the reel itself and answers {on_screen_text, speech?}. Cost 0.
@@ -154,31 +199,53 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
     try {
       if (bytes === undefined) bytes = await download(new URL(video.url), fetchFn, signal);
       if (!bytes) return skip("download_failed");
-      if (via === "vision" && bytes.byteLength > VIDEO_LIMITS.maxVisionBytes) return skip("too_large");
+      if (via === "transcribe" && bytes.byteLength > VIDEO_LIMITS.maxTranscribeBytes) return skip("too_large");
       cost += estimate; // booked once the paid call is made, even if it returns nothing
 
       if (via === "transcribe") {
+        const model = env("TRANSCRIBE_MODEL")?.trim() || DEFAULT_TRANSCRIBE_MODEL;
         const form = new FormData();
-        form.append("model", env("TRANSCRIBE_MODEL")?.trim() || "gpt-transcribe");
+        form.append("model", model);
         form.append("response_format", "text");
         form.append("file", new Blob([bytes], { type: "video/mp4" }), "reel.mp4");
         const r = await fetchFn("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: form, signal });
-        if (!r.ok) return skip(`transcribe_${r.status}`);
+        if (!r.ok) {
+          const detail = await errBody(r);
+          console.error(`video_transcribe ${r.status} model=${model}: ${detail}`);
+          return skip(`transcribe_${r.status}`, detail);
+        }
         const text = (await r.text()).trim().slice(0, 8_000);
         return text ? { via, captured: { transcript: text }, ms: Date.now() - t0, cost_usd: estimate } : skip("empty_transcript");
       }
 
-      const model = env("GEMINI_MODEL")?.trim() || DEFAULT_GEMINI_MODEL;
-      const r = await fetchFn(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
+      let part: Record<string, unknown>;
+      if (bytes.byteLength > VIDEO_LIMITS.maxVisionBytes) {
+        const up = await uploadGeminiFile(bytes, key, fetchFn, signal);
+        if ("skipped" in up) { console.error(`video_vision Files API ${up.skipped}: ${up.detail ?? ""}`); return skip(up.skipped, up.detail); }
+        part = { file_data: { mime_type: "video/mp4", file_uri: up.uri } };
+      } else part = { inline_data: { mime_type: "video/mp4", data: b64(bytes) } };
+      const generate = (model: string) => fetchFn(`${GEMINI}/v1beta/models/${encodeURIComponent(model)}:generateContent`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-goog-api-key": key },
         body: JSON.stringify({
-          contents: [{ parts: [{ inline_data: { mime_type: "video/mp4", data: b64(bytes) } }, { text: VISION_PROMPT }] }],
+          contents: [{ parts: [part, { text: VISION_PROMPT }] }],
           generationConfig: { responseMimeType: "application/json", temperature: 0 },
         }),
         signal,
       });
-      if (!r.ok) return skip(`vision_${r.status}`);
+      let model = env("GEMINI_MODEL")?.trim() || DEFAULT_GEMINI_MODEL;
+      let r = await generate(model);
+      if (r.status === 404 && model !== DEFAULT_GEMINI_MODEL) {
+        // a stale GEMINI_MODEL secret must not turn the stage off: say so loudly, then use the default
+        console.error(`CONFIG ERROR: GEMINI_MODEL "${model}" returned 404 (${await errBody(r)}); retrying with ${DEFAULT_GEMINI_MODEL}. Fix or delete the GEMINI_MODEL secret.`);
+        model = DEFAULT_GEMINI_MODEL;
+        r = await generate(model);
+      }
+      if (!r.ok) {
+        const detail = await errBody(r);
+        console.error(`${r.status === 404 ? "CONFIG ERROR: " : ""}video_vision ${r.status} model=${model}: ${detail}`);
+        return skip(r.status === 404 ? "vision_404_config" : `vision_${r.status}`, detail);
+      }
       const body = await r.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
       const captured = textsFrom(JSON.parse(body.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"));
       return captured.transcript || captured.ocr ? { via, captured, ms: Date.now() - t0, cost_usd: estimate } : skip("empty_vision");
