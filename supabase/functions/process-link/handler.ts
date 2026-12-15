@@ -23,6 +23,8 @@ import { videoRetryBlock } from "./retry.ts";
 import { book, bookVideo, costDetail, limitsFromEnv, type Meter, meteredFetch, newMeter } from "./quota.ts";
 
 const CACHE_DAYS = 30;
+/** Video skips where the stage did run: the provider answered and found nothing. Any other skip means it never read. */
+const VIDEO_EMPTY = ["empty_transcript", "empty_vision"];
 const cacheCutoff = () => new Date(Date.now() - CACHE_DAYS * 86_400_000).toISOString();
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -186,17 +188,24 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   // Paid calls go through the meter; past the run budget they are refused (search/Places skip, extraction fails).
   const paidFetch = meteredFetch(meter, limits.runUsd, fetchFn);
 
+  // Stages that got an answer from the video (text, or a provider that heard/saw nothing), and why the others didn't.
+  const videoRead: string[] = [];
+  const videoSkips: string[] = [];
   // Back to "pending" so the capture screen takes over, keeping whatever caption we got to pre-fill it.
   const needsCapture = async (reason: string, fetch: Record<string, unknown>, caption?: string) => {
+    // A retry where no video stage got to read anything (too long, provider error, no key…) is given back: our side
+    // failed, not the post. video_unread says why, so the app can say so and offer the retry again later.
+    const giveBack = retryVideo && !!video && videoRead.length === 0;
     await Promise.allSettled(pending);
-    await event("final", true, Date.now() - t00, { status: "needs_capture", reason });
+    await event("final", true, Date.now() - t00, { status: "needs_capture", reason, ...(giveBack ? { video_unread: videoSkips } : {}) });
     await db.from("links").update({
       status: "pending",
       error: "needs_capture",
       // has_video: whether Retry analysis (HAN-207) has a video to read.
-      raw_content: { fetch: { ...fetch, reason, has_video: !!video, ...(retryVideo ? { retry_video: true } : {}) }, caption: caption ?? null, caption_source: caption ? "fetched" : null },
+      raw_content: { fetch: { ...fetch, reason, has_video: !!video, ...(retryVideo ? { retry_video: true } : {}), ...(giveBack ? { video_unread: videoSkips } : {}) }, caption: caption ?? null, caption_source: caption ? "fetched" : null },
+      ...(giveBack ? { video_retry_at: null } : {}),
     }).eq("id", link_id);
-    return json({ status: "needs_capture", reason });
+    return json({ status: "needs_capture", reason, ...(giveBack ? { video_unread: true } : {}) });
   };
 
   let captured = sent;
@@ -248,7 +257,11 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     await event(`video_${via}`, "via" in v, "via" in v ? v.ms : undefined, "via" in v
       ? { cost_usd: v.cost_usd, transcript_chars: v.captured.transcript?.length ?? 0, ocr_chars: v.captured.ocr?.length ?? 0 }
       : { reason: v.skipped, cost_usd: reader.spent() - before });
-    if (!("via" in v)) return false;
+    if (!("via" in v)) {
+      (VIDEO_EMPTY.includes(v.skipped) ? videoRead : videoSkips).push(v.skipped);
+      return false;
+    }
+    videoRead.push(via);
     captured = { ...(captured as Record<string, unknown> ?? {}), ...v.captured };
     fetched = { ...fetched, video: via, video_cost_usd: reader.spent() };
     return true;
