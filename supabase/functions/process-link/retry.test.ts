@@ -137,6 +137,42 @@ const paid = (urls: string[]) => urls.filter((u) => !u.startsWith("https://api.a
   assert.equal((linkOf(db).raw_content as { fetch: Row }).fetch.has_video, false);
 }
 
+// No stage got to read the video (too long, provider errors): needs-more again, and the retry is given back.
+for (const [name, apify, provider] of [
+  ["too long", { caption: "#fyp", videoUrl: VIDEO, videoDuration: 600 }, null],
+  ["provider errors", undefined, (url: string) =>
+    url === "https://api.openai.com/v1/audio/transcriptions" ? new Response("bad", { status: 400 })
+    : url.startsWith("https://generativelanguage.googleapis.com/") ? new Response("no model", { status: 404 }) : null],
+] as const) {
+  const db = world();
+  const f = mockFetch(apify);
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => provider?.(String(input)) ?? f.fn(input, init)) as typeof fetch;
+  const r = await call(db, { link_id: LA, retry_video: true }, fn);
+  assert.deepEqual(await r.json(), { status: "needs_capture", reason: "no_items", video_unread: true }, name);
+  const link = linkOf(db);
+  assert.equal(link.video_retry_at, null, `${name}: retry given back`);
+  const fetch = (link.raw_content as { fetch: Row }).fetch;
+  assert.equal(fetch.retry_video, true);
+  assert.deepEqual(fetch.video_unread, name === "too long" ? ["too_long", "too_long"] : ["transcribe_400", "vision_404"], name);
+  assert.equal(videoRetryBlock(link as never), null, `${name}: can retry again`);
+}
+
+// One stage heard nothing and the other errored: the video was read, so the retry stays used.
+{
+  const db = world();
+  const f = mockFetch();
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    if (url === "https://api.openai.com/v1/audio/transcriptions") return new Response("");
+    if (url.startsWith("https://generativelanguage.googleapis.com/")) return new Response("no model", { status: 404 });
+    return f.fn(input, init);
+  }) as typeof fetch;
+  const r = await call(db, { link_id: LA, retry_video: true }, fn);
+  assert.deepEqual(await r.json(), { status: "needs_capture", reason: "no_items" });
+  assert.ok(linkOf(db).video_retry_at, "used");
+  assert.equal((linkOf(db).raw_content as { fetch: Row }).fetch.video_unread, undefined);
+}
+
 // Over the monthly allowance: refused before any call, and the retry is given back.
 {
   const db = world();
