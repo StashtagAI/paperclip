@@ -117,11 +117,12 @@ from process_events where stage = 'fetch_caption' order by created_at desc limit
 ```
 
 Video fallback (HAN-88, built, **unmeasured**): when the fetched caption is empty or names no items, `video.ts` downloads
-the reel (Instagram CDN hosts only, <= 90 s, <= 25 MB), transcribes the audio (stage A, OpenAI transcription), and only
+the reel (Instagram CDN hosts only, <= 180 s, <= 50 MB; transcription takes <= 25 MB, Gemini sends > 14 MB through the Files API), transcribes the audio (stage A, OpenAI transcription), and only
 if that yields no items sends the same bytes to Gemini (stage B, also reads on-screen text). The result fills
 `captured.transcript` / `captured.ocr`, so it is kept in `raw_content` for captions/alt text. Secrets: `OPENAI_API_KEY`,
 `GEMINI_API_KEY` (optional models `TRANSCRIBE_MODEL`, `GEMINI_MODEL`, default `gemini-3.5-flash-lite`; optional home PC `LOCAL_VIDEO_URL`, `LOCAL_VIDEO_TOKEN`, `LINK_FETCH_VIDEO_LOCAL=true`, see tools/local-video/README.md). Kill switch: `LINK_FETCH_VIDEO=false`. Per-video cap
 $0.10. Prices in `VIDEO_PRICES` are list-price guesses; `process_events` stages `video_transcribe` / `video_vision` record
+HAN-223: a Gemini 404 is logged as `CONFIG ERROR` (reason `vision_404_config`; a stale `GEMINI_MODEL` secret falls back to the default); any 4xx body is kept in the `process_events` `detail`.
 cost and outcome so real numbers can be read after the first runs. Apify's `videoUrl` / `videoDuration` field names are
 assumed from the actor docs and must be confirmed on a real run.
 
