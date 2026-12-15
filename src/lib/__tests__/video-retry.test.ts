@@ -51,6 +51,11 @@ describe('retryOutcome', () => {
     expect(retryOutcome({ status: 'needs_capture', reason: 'no_video' }).message).toMatch(/video to read/);
   });
 
+  it('says the retry was given back when the video couldn’t be read', () => {
+    const out = retryOutcome({ status: 'needs_capture', reason: 'no_items', video_unread: true });
+    expect(out).toEqual({ go: 'stay', message: expect.stringMatching(/retry wasn’t used/) });
+  });
+
   it('explains a refusal', () => {
     expect(retryOutcome({ error: 'video_retry_used' })).toEqual({ go: 'stay', message: expect.stringMatching(/already been read again/) });
     expect(retryOutcome({ error: 'already_processing' }).go).toBe('card');
@@ -64,5 +69,11 @@ describe('retriedCopy', () => {
     expect(retriedCopy('no_video')).toMatch(/couldn’t get this post’s video/);
     expect(retriedCopy('image_post')).toBeNull();
     expect(retriedCopy(undefined)).toBeNull();
+  });
+
+  it('offers it again when the video couldn’t be read', () => {
+    expect(retriedCopy('no_items', 2)).toMatch(/retry wasn’t used/);
+    expect(retriedCopy('no_items', 0)).toMatch(/read the video again/);
+    expect(retriedCopy('image_post', 1)).toBeNull();
   });
 });
