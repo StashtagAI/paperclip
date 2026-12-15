@@ -131,6 +131,8 @@ export type RawContent = {
     has_video?: boolean;
     /** This result came from Retry analysis (HAN-207). */
     retry_video?: boolean;
+    /** The retry couldn't read the video (too long, a reader error…), so it was given back; why each stage didn't run. */
+    video_unread?: string[];
   };
   transcript?: string | null;
   ocr?: string | null;
