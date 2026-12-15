@@ -337,7 +337,7 @@ const items = [
   item(L_BOOKS, 'The Salt Orchard', 'A slow-burn family saga set on the coast.'),
 ];
 
-const SHARED_TOKEN = 'k7Qm2xVb9TnR4pLw';
+const SHARED_TOKEN = 'sample-kyoto';
 
 const sharedWithMe = [
   {
@@ -351,7 +351,7 @@ const sharedWithMe = [
     seen_at: ago(25),
   },
   {
-    token: 'p3Hs8dKw1YcN6zQa',
+    token: 'sample-boulder',
     kind: 'eats',
     category: 'Restaurants',
     list: 'Boulder',
@@ -361,7 +361,7 @@ const sharedWithMe = [
     seen_at: ago(119),
   },
   {
-    token: 'r9Lt4mBx2WfJ7vEe',
+    token: 'sample-cookies',
     kind: 'recipes',
     category: 'Baking',
     list: 'Holiday cookies',
