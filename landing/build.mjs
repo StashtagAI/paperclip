@@ -345,9 +345,12 @@ const home = `      <section class="hero" aria-labelledby="hero-title">
       <section class="section" id="compare" aria-labelledby="compare-title">
         <div class="wrap">
           <h2 id="compare-title">${headline(content.headings.compare)}</h2>
+          <!-- The caption is shown here, outside the sideways-scrolling region, so it wraps on a phone.
+               Screen readers get the same words once, from the table's own <caption>. -->
+          <p class="section-intro" aria-hidden="true">${esc(content.compare.caption)}</p>
           <div class="table-scroll" role="region" aria-labelledby="compare-caption" tabindex="0">
             <table class="compare">
-              <caption id="compare-caption">${esc(content.compare.caption)}</caption>
+              <caption id="compare-caption" class="visually-hidden">${esc(content.compare.caption)}</caption>
               <thead>
                 <tr><td></td>${content.compare.columns.map((c, i) => `<th scope="col"${i ? '' : ' class="us"'}>${esc(c)}</th>`).join('')}</tr>
               </thead>
