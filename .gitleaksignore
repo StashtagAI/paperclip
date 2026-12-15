@@ -1,0 +1,8 @@
+# Findings gitleaks may skip: one fingerprint (commit:file:rule:line) per line, each with the reason. Fix the code
+# instead where you can; this only covers commits already in history.
+
+# HAN-221: invented share-link tokens for the landing screenshots' mock backend, never real keys. Replaced with
+# sample-* values since; the original commit stays in the PR's history.
+10b66ed8b3381f1123a8e3f22f91586f1f397eda:landing/og/app-shots/fixtures.cjs:generic-api-key:340
+10b66ed8b3381f1123a8e3f22f91586f1f397eda:landing/og/app-shots/fixtures.cjs:generic-api-key:354
+10b66ed8b3381f1123a8e3f22f91586f1f397eda:landing/og/app-shots/fixtures.cjs:generic-api-key:364
