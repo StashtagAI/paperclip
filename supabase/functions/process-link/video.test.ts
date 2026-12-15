@@ -39,7 +39,7 @@ for (const [name, e, v, why] of [
   ["kill switch", env({ ...{ OPENAI_API_KEY: "o" }, LINK_FETCH_VIDEO: "false" }), ref, "disabled"],
   ["no key", env({}), ref, "no_key"],
   ["no video", keys, undefined, "no_video"],
-  ["too long", keys, { url: V, durationSec: 91 }, "too_long"],
+  ["too long", keys, { url: V, durationSec: 181 }, "too_long"],
   ["unknown duration", keys, { url: V }, "duration_unknown"],
   ["bad host", keys, { url: "https://evil.com/a", durationSec: 5 }, "no_video"],
 ] as const) {
@@ -53,7 +53,7 @@ for (const [name, e, v, why] of [
 {
   const m = mock([[/cdninstagram/, () => new Response(null, { status: 302, headers: { location: "http://169.254.169.254/" } })]]);
   assert.deepEqual(await videoReader(ref, keys, m.fn).read("transcribe"), { skipped: "download_failed" });
-  const big = mock([[/cdninstagram/, () => new Response(new Uint8Array(10), { headers: { "content-length": String(30 * 1024 * 1024) } })]]);
+  const big = mock([[/cdninstagram/, () => new Response(new Uint8Array(10), { headers: { "content-length": String(60 * 1024 * 1024) } })]]);
   assert.deepEqual(await videoReader(ref, keys, big.fn).read("transcribe"), { skipped: "download_failed" });
   assert.equal(big.calls.length, 1);
 }
@@ -75,7 +75,7 @@ for (const [name, e, v, why] of [
 // API errors never throw
 {
   const m = mock([[/cdninstagram/, mp4], [/api\.openai\.com/, () => new Response("no", { status: 429 })]]);
-  assert.deepEqual(await videoReader(ref, keys, m.fn).read("transcribe"), { skipped: "transcribe_429" });
+  assert.deepEqual(await videoReader(ref, keys, m.fn).read("transcribe"), { skipped: "transcribe_429", detail: "no" });
 }
 // Gemini default is the 3.5 flash-lite model; a list answer is merged, not a crash
 {
@@ -101,5 +101,66 @@ for (const [name, e, v, why] of [
   const off = mock([[/cdninstagram/, mp4], [/generativelanguage/, () => gem({ on_screen_text: "cloud" })]]);
   await videoReader(ref, env({ GEMINI_API_KEY: "g", LOCAL_VIDEO_URL: "https://pc.example.com", LOCAL_VIDEO_TOKEN: "t" }), off.fn).read("vision");
   assert.ok(!off.calls.some((u) => u.includes("pc.example.com")), "flag off");
+}
+
+// HAN-223: 180 s is readable by both stages and stays under the $0.10 cap
+{
+  const long = { url: V, durationSec: 180 };
+  const m = mock([[/cdninstagram/, mp4], [/api\.openai\.com/, () => new Response("")], [/generativelanguage/, () => gem({ speech: "s", on_screen_text: "t" })]]);
+  const rd = videoReader(long, keys, m.fn);
+  await rd.read("transcribe");
+  assert.ok("via" in await rd.read("vision"));
+  assert.ok(rd.spent() > 0.03 && rd.spent() < 0.05, String(rd.spent())); // ~$0.018 + ~$0.020
+}
+
+// HAN-223: a 404 is a configuration error: logged loudly, reason says so, body kept; a stale GEMINI_MODEL falls back to the default
+{
+  const logged: string[] = [];
+  const orig = console.error;
+  console.error = (...a: unknown[]) => { logged.push(a.join(" ")); };
+  try {
+    const m = mock([[/cdninstagram/, mp4], [/generativelanguage/, () => new Response("models/x is not found", { status: 404 })]]);
+    assert.deepEqual(await videoReader(ref, keys, m.fn).read("vision"), { skipped: "vision_404_config", detail: "models/x is not found" });
+    assert.ok(logged.some((l) => l.includes("CONFIG ERROR")));
+    let n = 0;
+    const f = mock([[/cdninstagram/, mp4], [/generativelanguage/, () => (n++ === 0 ? new Response("gone", { status: 404 }) : gem({ on_screen_text: "ok" }))]]);
+    const r = await videoReader(ref, env({ GEMINI_API_KEY: "g", GEMINI_MODEL: "gemini-old" }), f.fn).read("vision");
+    assert.equal("via" in r && r.captured.ocr, "ok");
+    assert.ok(f.calls.some((u) => u.includes("models/gemini-old:")) && f.calls.some((u) => u.includes("models/gemini-3.5-flash-lite:")));
+  } finally { console.error = orig; }
+}
+
+// HAN-223: transcription 4xx keeps the response body, and the request names the model
+{
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    const m = mock([[/cdninstagram/, mp4], [/api\.openai\.com/, () => new Response('{"error":{"message":"Audio file might be corrupted or unsupported"}}', { status: 400 })]]);
+    const r = await videoReader(ref, keys, m.fn).read("transcribe");
+    assert.deepEqual(r, { skipped: "transcribe_400", detail: '{"error":{"message":"Audio file might be corrupted or unsupported"}}' });
+  } finally { console.error = orig; }
+}
+
+// HAN-223: videos over maxVisionBytes go through the Files API, not inline data; over 25 MB is not sent to transcription
+{
+  const bigVideo = () => new Response(new Uint8Array(15 * 1024 * 1024), { headers: { "content-length": String(15 * 1024 * 1024) } });
+  let body = "";
+  const calls: string[] = [];
+  const fn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const u = String(input);
+    calls.push(u);
+    if (/cdninstagram/.test(u)) return bigVideo();
+    if (u.endsWith("/upload/v1beta/files")) return new Response("{}", { headers: { "x-goog-upload-url": "https://generativelanguage.googleapis.com/upload/v1beta/files/abc?upload_id=1" } });
+    if (u.includes("upload_id=1")) return Response.json({ file: { name: "files/abc", uri: "https://generativelanguage.googleapis.com/v1beta/files/abc", state: "ACTIVE" } });
+    body = String(init?.body);
+    return gem({ speech: "s", on_screen_text: "t" });
+  }) as typeof fetch;
+  const r = await videoReader(ref, keys, fn).read("vision");
+  assert.ok("via" in r, JSON.stringify(r));
+  assert.ok(body.includes("file_data") && body.includes("files/abc") && !body.includes("inline_data"));
+  assert.equal(calls.filter((u) => u.includes("generateContent")).length, 1);
+  const huge = mock([[/cdninstagram/, () => new Response(new Uint8Array(26 * 1024 * 1024), { headers: { "content-length": String(26 * 1024 * 1024) } })]]);
+  assert.deepEqual(await videoReader(ref, keys, huge.fn).read("transcribe"), { skipped: "too_large" });
+  assert.equal(huge.calls.length, 1);
 }
 console.log("video tests passed");
