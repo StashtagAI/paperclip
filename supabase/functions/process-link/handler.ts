@@ -247,7 +247,7 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     bookVideo(meter, reader.spent() - before);
     await event(`video_${via}`, "via" in v, "via" in v ? v.ms : undefined, "via" in v
       ? { cost_usd: v.cost_usd, transcript_chars: v.captured.transcript?.length ?? 0, ocr_chars: v.captured.ocr?.length ?? 0 }
-      : { reason: v.skipped, cost_usd: reader.spent() - before });
+      : { reason: v.skipped, cost_usd: reader.spent() - before, ...(v.detail ? { detail: v.detail } : {}) });
     if (!("via" in v)) return false;
     captured = { ...(captured as Record<string, unknown> ?? {}), ...v.captured };
     fetched = { ...fetched, video: via, video_cost_usd: reader.spent() };
