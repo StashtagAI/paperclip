@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { handle } from "./handler.ts";
 import { FakeDb, type Row } from "./fake-db.ts";
 import { videoRetryBlock } from "./retry.ts";
+import { sourceKey } from "./source-cache.ts";
 
 // ---------- videoRetryBlock ----------
 {
@@ -72,6 +73,18 @@ const call = (db: FakeDb, body: Row, fetchFn: typeof fetch, token = "token-a") =
   });
 const linkOf = (db: FakeDb) => db.tables.links[0];
 const paid = (urls: string[]) => urls.filter((u) => !u.startsWith("https://api.apify.com/"));
+
+// A cached read of the same post (HAN-129) must not stand in for a retry: it skips both video stages, which is what Retry analysis is for.
+{
+  const db = world();
+  const key = sourceKey(new URL(REEL));
+  db.tables.source_extractions = [{ source_key: key, extraction: { kind: "eats", category: "Restaurants", list_scope: null, tags: [], items: [] }, raw_content: { caption: "#fyp" }, created_at: new Date().toISOString() }];
+  const f = mockFetch();
+  const r = await call(db, { link_id: LA, retry_video: true }, f.fn);
+  assert.equal(r.status, 200);
+  assert.ok(f.urls.includes("https://api.openai.com/v1/audio/transcriptions"), "speech read despite a cached post");
+  assert.ok(f.urls.some((u) => u.startsWith("https://generativelanguage.googleapis.com/")), "on-screen text read despite a cached post");
+}
 
 // A retry reads both video stages even though the caption is there, files the result, and records its one use.
 {

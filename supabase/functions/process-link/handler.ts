@@ -162,7 +162,8 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     },
   };
   let hit = null as Awaited<ReturnType<SourceCache["get"]>>;
-  if (fetching) {
+  // Retry analysis exists to read the video again, so it never takes the cached text (that skips both video stages).
+  if (fetching && !retryVideo) {
     try { hit = await sourceCache.get(srcKey); } catch { /* a cache error is a miss */ }
     await event("source_cache", true, undefined, { hit: !!hit, platform: platformOf(postUrl) });
   }
