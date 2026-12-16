@@ -61,6 +61,8 @@ export interface VideoRead {
   captured: Captured;
   ms: number;
   cost_usd: number;
+  /** which service answered, for process_events */
+  reader: "local" | "gemini" | "openai";
 }
 /** `detail` is a short provider error body (4xx only), for process_events; never shown to users */
 export type VideoSkip = { skipped: string; detail?: string };
@@ -179,7 +181,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
       });
       if (!r.ok) return null; // 503 = busy
       const captured = textsFrom(await r.json());
-      return captured.transcript || captured.ocr ? { via: "vision", captured, ms: Date.now() - t0, cost_usd: 0 } : null;
+      return captured.transcript || captured.ocr ? { via: "vision", captured, ms: Date.now() - t0, cost_usd: 0, reader: "local" } : null;
     } catch { return null; }
   }
 
@@ -253,7 +255,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
       }
       const body = await r.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
       const captured = textsFrom(JSON.parse(body.candidates?.[0]?.content?.parts?.[0]?.text ?? "{}"));
-      return captured.transcript || captured.ocr ? { via, captured, ms: Date.now() - t0, cost_usd: estimate } : skip("empty_vision");
+      return captured.transcript || captured.ocr ? { via, captured, ms: Date.now() - t0, cost_usd: estimate, reader: via === "vision" ? "gemini" : "openai" } : skip("empty_vision");
     } catch (e) {
       const n = (e as Error).name;
       return skip(n === "TimeoutError" || n === "AbortError" ? "timeout" : "error");

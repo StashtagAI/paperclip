@@ -246,7 +246,7 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     const v = await reader.read(via);
     bookVideo(meter, reader.spent() - before);
     await event(`video_${via}`, "via" in v, "via" in v ? v.ms : undefined, "via" in v
-      ? { cost_usd: v.cost_usd, transcript_chars: v.captured.transcript?.length ?? 0, ocr_chars: v.captured.ocr?.length ?? 0 }
+      ? { reader: v.reader, cost_usd: v.cost_usd, ...(via === "vision" && v.captured.ocr ? { ocr_preview: v.captured.ocr.slice(0, 500) } : {}), transcript_chars: v.captured.transcript?.length ?? 0, ocr_chars: v.captured.ocr?.length ?? 0 }
       : { reason: v.skipped, cost_usd: reader.spent() - before, ...(v.detail ? { detail: v.detail } : {}) });
     if (!("via" in v)) return false;
     // a stage that read nothing returns `transcript: undefined`; spreading that would erase the earlier stage's text
