@@ -20,7 +20,9 @@ export function canRetryVideo(link: Pick<LinkDetail, 'status' | 'error' | 'raw_c
 }
 
 /** process-link's reply, or { error } when it refused (4xx). */
-export type RetryReply = { status?: string; reason?: string; error?: string; items?: number };
+export type RetryReply = { status?: string; reason?: string; error?: string; items?: number; video_unread?: boolean };
+
+const UNREAD = 'We couldn’t read this post’s video, so your retry wasn’t used. Try again later, or add what the post says below.';
 
 /**
  * Where to go and what to say. `card`: the run finished (filed or failed) and the card screen shows it. `stay`: still
@@ -33,6 +35,7 @@ export function retryOutcome(reply: RetryReply): { go: 'card' | 'stay'; message:
   }
   if (reply.status === 'failed') return { go: 'card', message: `Retry failed. ${failureReason(reply.error)}` };
   if (reply.status === 'needs_capture') {
+    if (reply.video_unread) return { go: 'stay', message: UNREAD };
     return {
       go: 'stay',
       message:
@@ -47,8 +50,11 @@ export function retryOutcome(reply: RetryReply): { go: 'card' | 'stay'; message:
   return { go: 'stay', message: 'Retry analysis isn’t available for this post. Add what the post says below.' };
 }
 
-/** What the capture screen says about the post once its one retry is used. */
-export function retriedCopy(reason: string | undefined): string | null {
+/** What the capture screen says about the post after a retry: used, or given back because the video couldn't be read. */
+export function retriedCopy(reason: string | undefined, unread?: unknown): string | null {
+  if (unread && reason && VIDEO_RETRY_REASONS.includes(reason)) {
+    return 'We couldn’t read this post’s video last time, so your retry wasn’t used. Try Retry analysis again, or add what the post says.';
+  }
   if (reason === 'no_video') return 'We couldn’t get this post’s video to read. Add what the post says.';
   if (reason && VIDEO_RETRY_REASONS.includes(reason)) {
     return 'We read the video again, both the speech and the on-screen text, and still couldn’t find enough. Add what the post says.';
