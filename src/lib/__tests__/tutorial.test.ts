@@ -22,6 +22,10 @@ describe('tutorial steps', () => {
     expect(TUTORIAL_STEPS[2].body).toContain('Eats, Travel, Recipes, Do, Shop or Watch & read');
   });
 
+  it('warns that some videos take up to a minute', () => {
+    expect(TUTORIAL_STEPS[2].body).toContain('up to a minute');
+  });
+
   it('keys "seen" per account', () => {
     expect(seenKey('a')).not.toBe(seenKey('b'));
   });

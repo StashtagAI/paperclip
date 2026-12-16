@@ -29,7 +29,7 @@ export const TUTORIAL_STEPS: TutorialStep[] = [
   },
   {
     title: 'We sort it for you',
-    body: `We read the post and file what it names into ${kindList}, like Eats › Restaurants › Denver.`,
+    body: `We read the post and file what it names into ${kindList}, like Eats › Restaurants › Denver. Some videos can take up to a minute to process.`,
     icon: { ios: 'square.grid.2x2', android: 'grid_view', web: 'grid_view' },
   },
   {
