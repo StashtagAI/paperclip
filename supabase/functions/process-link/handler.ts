@@ -18,7 +18,7 @@ import { groupShop } from "./shop-groups.ts";
 import { MODEL } from "./extract.ts";
 import type { LinkedData, ResolveFn } from "./linked.ts";
 import { readImages, storedImageRefs } from "./images.ts";
-import { videoReader, type VideoReader, type VideoRef } from "./video.ts";
+import { mergeCaptured, videoReader, type VideoReader, type VideoRef } from "./video.ts";
 import { videoRetryBlock } from "./retry.ts";
 import { book, bookVideo, costDetail, limitsFromEnv, type Meter, meteredFetch, newMeter } from "./quota.ts";
 
@@ -249,7 +249,8 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
       ? { cost_usd: v.cost_usd, transcript_chars: v.captured.transcript?.length ?? 0, ocr_chars: v.captured.ocr?.length ?? 0 }
       : { reason: v.skipped, cost_usd: reader.spent() - before, ...(v.detail ? { detail: v.detail } : {}) });
     if (!("via" in v)) return false;
-    captured = { ...(captured as Record<string, unknown> ?? {}), ...v.captured };
+    // a stage that read nothing returns `transcript: undefined`; spreading that would erase the earlier stage's text
+    captured = mergeCaptured(captured, v.captured);
     fetched = { ...fetched, video: via, video_cost_usd: reader.spent() };
     return true;
   };

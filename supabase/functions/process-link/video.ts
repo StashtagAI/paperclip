@@ -153,6 +153,11 @@ export function textsFrom(raw: unknown): Captured {
   return { transcript: join("speech") || undefined, ocr: join("on_screen_text") || undefined };
 }
 
+/** Add what a stage read to what is already captured; an unread field (undefined) must not erase an earlier stage's text. */
+export function mergeCaptured(have: unknown, read: Captured): Captured {
+  return { ...(have as Captured ?? {}), ...Object.fromEntries(Object.entries(read).filter(([, x]) => x !== undefined)) };
+}
+
 export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: typeof fetch = fetch): VideoReader {
   let cost = 0;
   let bytes: Uint8Array | null | undefined;

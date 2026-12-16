@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types video.test.ts  (fetch is mocked; no network)
 import assert from "node:assert/strict";
-import { allowedVideoUrl, videoReader, videoRefFrom } from "./video.ts";
+import { allowedVideoUrl, mergeCaptured, videoReader, videoRefFrom } from "./video.ts";
 
 const env = (o: Record<string, string>) => (k: string) => o[k];
 const V = "https://scontent-lax3-1.cdninstagram.com/v/reel.mp4?sig=1";
@@ -164,3 +164,7 @@ for (const [name, e, v, why] of [
   assert.equal(huge.calls.length, 1);
 }
 console.log("video tests passed");
+
+// Vision after speech keeps the transcript (HAN-223: 2610 chars of speech were erased by `transcript: undefined`)
+assert.deepEqual(mergeCaptured({ caption: "c", transcript: "t" }, { transcript: undefined, ocr: "o" }), { caption: "c", transcript: "t", ocr: "o" });
+assert.deepEqual(mergeCaptured(undefined, { transcript: "t" }), { transcript: "t" });
