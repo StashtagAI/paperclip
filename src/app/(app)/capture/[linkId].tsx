@@ -70,7 +70,7 @@ export default function CaptureScreen() {
     add({ source: 'fetched_caption', label: 'Read from the link', status: 'ready', text: fetched });
   }, [fetched]);
   const fetchReason = link.data?.error === 'needs_capture' ? link.data.raw_content?.fetch?.reason : undefined;
-  const fetchCopy = link.data?.raw_content?.fetch?.retry_video ? retriedCopy(fetchReason) : fetchReason && FETCH_COPY[fetchReason];
+  const fetchCopy = link.data?.raw_content?.fetch?.retry_video ? retriedCopy(fetchReason, link.data.raw_content.fetch.video_unread?.length) : fetchReason && FETCH_COPY[fetchReason];
   const offerRetry = !!link.data && canRetryVideo(link.data) && !retryNote;
 
   // HAN-126: an image post's list is in its pictures. Read them on this phone first (free); if that gets too little text,
