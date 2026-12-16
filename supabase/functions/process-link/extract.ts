@@ -27,6 +27,11 @@ function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData 
   return cands.length === 1 ? cands[0] : undefined; // ambiguous -> no match
 }
 
+/** "Purpose 50 by Amouage" / "Royal Oud (Creed)": the model joins a product and its brand, but speech and captions say them apart ("Purpose 50 from Amouage"). */
+function nameParts(name: string): string[] {
+  return name.split(/\s+(?:by|from|de|of)\s+|[()\[\]\-–—,|]/i).map(norm).filter((p) => p.length >= 3);
+}
+
 /** Drop anything the captured text or linked data cannot back up. A plausible-but-wrong item is worse than an empty one. */
 export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped?: string[]): Extraction {
   const capture = norm([c.caption, c.transcript, c.ocr, c.source].filter(Boolean).join(" "));
@@ -37,9 +42,20 @@ export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped
     const match = linkedMatch(n, ex.kind, linked);
     // @handles ("@badruttspalace") have no spaces, so also compare with spaces removed
     const d = distinctive(n);
-    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", "")) || (d.length >= 6 && captureTight.includes(d));
+    const has = (x: string) => capture.includes(x) || captureTight.includes(x.replaceAll(" ", ""));
+    let name = it.name;
+    let inCapture = has(n) || (d.length >= 6 && captureTight.includes(d));
+    if (!inCapture && !match) {
+      // every part must be in the text; a part it cannot find (an invented brand) is removed, never kept
+      const parts = nameParts(it.name);
+      const found = parts.filter(has);
+      if (parts.length > 1 && found.length && has(parts[0])) {
+        inCapture = true;
+        if (found.length < parts.length) name = it.name.split(/\s+(?:by|from|de|of)\s+|[()\[\]\-–—,|]/i)[0].trim();
+      }
+    }
     if (!n || (!inCapture && !match)) { dropped?.push(it.name); continue; }
-    const g = { name: it.name, description: it.description } as typeof it;
+    const g = { name, description: it.description } as typeof it;
     const sources: Record<string, "capture" | "linked_site" | "search" | "places_lookup"> = {};
     // The name passed the check above: it is in the post's text, otherwise it matches a linked page. The badge reads this.
     sources.name = inCapture ? "capture" : "linked_site";

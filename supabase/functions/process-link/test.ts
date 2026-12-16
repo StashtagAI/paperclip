@@ -265,6 +265,16 @@ import { ground } from "./extract.ts";
   assert.deepEqual(ground(mk(["Badrutt's Palace", "Hotel Eden"]), c, []).items.map((i) => i.name), ["Badrutt's Palace"]);
 }
 
+// product + brand named apart in speech still ground; an invented brand is stripped, an unrelated product is dropped (HAN-223)
+{
+  const c = { platform: "instagram", url: IG, transcript: "Probably the most ridiculous backup bottle, Purpose 50 from Amouage. Next up from Byredo, Bal d'Afrique Absolu. We start with Royal Oud." } as never;
+  const mk = (names: string[]) => ({ kind: "shop" as const, category: "Beauty", list_scope: "Fragrances", tags: [], items: names.map((name) => ({ name, description: "" })) });
+  assert.deepEqual(
+    ground(mk(["Purpose 50 by Amouage", "Bal d'Afrique Absolu by Byredo", "Royal Oud (Creed)", "Aventus by Creed"]), c, []).items.map((i) => i.name),
+    ["Purpose 50 by Amouage", "Bal d'Afrique Absolu by Byredo", "Royal Oud"],
+  );
+}
+
 // grounding reports the names it dropped (for process_events)
 {
   const c = { platform: "instagram", url: IG, caption: "Check into @badruttspalace" } as never;
