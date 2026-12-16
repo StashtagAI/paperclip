@@ -153,7 +153,7 @@ for (const [name, apify, provider] of [
   assert.equal(link.video_retry_at, null, `${name}: retry given back`);
   const fetch = (link.raw_content as { fetch: Row }).fetch;
   assert.equal(fetch.retry_video, true);
-  assert.deepEqual(fetch.video_unread, name === "too long" ? ["too_long", "too_long"] : ["transcribe_400", "vision_404"], name);
+  assert.deepEqual(fetch.video_unread, name === "too long" ? ["too_long", "too_long"] : ["transcribe_400", "vision_404_config"], name);
   assert.equal(videoRetryBlock(link as never), null, `${name}: can retry again`);
 }
 
