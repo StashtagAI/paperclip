@@ -191,4 +191,28 @@ for (const [name, link, body, token, status, error] of [
   assert.equal(linkOf(db).video_retry_at, undefined);
 }
 
+// First run, not a retry: speech is rejected (OpenAI 400 on the audio), so on-screen text is read next instead of
+// ending the read with nothing (reel DhBav8Oz9rw, 2026-12-16). Each stage runs at most once.
+{
+  const db = world({ error: null, raw_content: null });
+  const f = mockFetch();
+  const orig = console.error;
+  console.error = () => {};
+  let speechCalls = 0;
+  const rejected = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input) === "https://api.openai.com/v1/audio/transcriptions") {
+      speechCalls++;
+      return new Response('{"error":{"message":"Audio file might be corrupted or unsupported"}}', { status: 400 });
+    }
+    return f.fn(input, init);
+  }) as typeof fetch;
+  try {
+    const r = await call(db, { link_id: LA }, rejected);
+    assert.equal((await r.json()).status, "done");
+  } finally { console.error = orig; }
+  assert.equal(speechCalls, 1, "speech tried once");
+  assert.equal(f.urls.filter((u) => u.startsWith("https://generativelanguage.googleapis.com/")).length, 1, "on-screen text read once");
+  assert.equal(linkOf(db).video_retry_at, undefined, "retry not used");
+}
+
 console.log("retry tests passed");

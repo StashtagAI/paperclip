@@ -160,8 +160,14 @@ const PC_TEXT = Array.from({ length: 12 }, (_, i) => `${i + 1}. Sereni Tea numbe
   console.error = () => {};
   try {
     const m = mock([[/cdninstagram/, mp4], [/api\.openai\.com/, () => new Response('{"error":{"message":"Audio file might be corrupted or unsupported"}}', { status: 400 })]]);
-    const r = await videoReader(ref, keys, m.fn).read("transcribe");
+    const rd = videoReader(ref, keys, m.fn);
+    const r = await rd.read("transcribe");
     assert.deepEqual(r, { skipped: "transcribe_400", detail: '{"error":{"message":"Audio file might be corrupted or unsupported"}}' });
+    assert.equal(rd.spent(), 0); // a rejected request is not billed
+    const m5 = mock([[/cdninstagram/, mp4], [/api\.openai\.com/, () => new Response("busy", { status: 503 })]]);
+    const rd5 = videoReader(ref, keys, m5.fn);
+    await rd5.read("transcribe");
+    assert.ok(rd5.spent() > 0); // a 5xx may have done the work: keep it booked
   } finally { console.error = orig; }
 }
 

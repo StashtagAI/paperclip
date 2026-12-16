@@ -234,7 +234,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
       if (bytes === undefined) bytes = await download(new URL(video.url), fetchFn, signal);
       if (!bytes) return skip("download_failed");
       if (via === "transcribe" && bytes.byteLength > VIDEO_LIMITS.maxTranscribeBytes) return skip("too_large");
-      cost += estimate; // booked once the paid call is made, even if it returns nothing
+      cost += estimate; // booked once the paid call is made, even if it returns nothing; taken back on a 4xx
 
       if (via === "transcribe") {
         const model = env("TRANSCRIBE_MODEL")?.trim() || DEFAULT_TRANSCRIBE_MODEL;
@@ -245,6 +245,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
         const r = await fetchFn("https://api.openai.com/v1/audio/transcriptions", { method: "POST", headers: { authorization: `Bearer ${key}` }, body: form, signal });
         if (!r.ok) {
           const detail = await errBody(r);
+          if (r.status < 500) cost -= estimate; // a rejected request (e.g. "audio file might be corrupted") is not billed
           console.error(`video_transcribe ${r.status} model=${model}: ${detail}`);
           return skip(`transcribe_${r.status}`, detail);
         }
@@ -277,6 +278,7 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
       }
       if (!r.ok) {
         const detail = await errBody(r);
+        if (r.status < 500) cost -= estimate;
         console.error(`${r.status === 404 ? "CONFIG ERROR: " : ""}video_vision ${r.status} model=${model}: ${detail}`);
         return skip(r.status === 404 ? "vision_404_config" : `vision_${r.status}`, detail);
       }

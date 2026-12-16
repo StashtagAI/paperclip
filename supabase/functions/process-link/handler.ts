@@ -242,7 +242,9 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   // (also reads on-screen text) only if the transcript gave no items. One download serves both. Plain fetch, not the
   // metered one: these hosts are priced here and booked with bookVideo.
   const reader: VideoReader = videoReader(video, env, fetchFn);
+  const tried = new Set<"transcribe" | "vision">();
   const readVideo = async (via: "transcribe" | "vision") => {
+    tried.add(via);
     const before = reader.spent();
     const v = await reader.read(via, { expectedItems: expectedItemsFrom((captured as { caption?: string } | undefined)?.caption) });
     bookVideo(meter, reader.spent() - before);
@@ -299,10 +301,14 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     // Caption (or transcript) named nothing, or named a recipe with no ingredients or steps (HAN-204): try the next,
     // dearer video stage once, then re-extract. A retry has read both already.
     const thin = (x: Result) => x.ok && ("unsorted" in x || recipeLacksDetails(x.extraction));
+    // A stage that fails (e.g. OpenAI 400 on the audio) moves on to the other one instead of ending the read.
     while (fetching && !hit && !retryVideo && r.ok && thin(r) && video) {
       const hasTranscript = !!(captured as { transcript?: string })?.transcript;
       const hasOcr = !!(captured as { ocr?: string })?.ocr;
-      if (hasOcr || !(await readVideo(hasTranscript ? "vision" : "transcribe"))) break;
+      if (hasOcr) break;
+      const next = !hasTranscript && !tried.has("transcribe") ? "transcribe" : !tried.has("vision") ? "vision" : null;
+      if (!next) break;
+      if (!(await readVideo(next))) continue;
       r = await processCaptured(link.url, captured, pdeps);
     }
     if (!r.ok) return await fail(errorCode(r.error).code);
