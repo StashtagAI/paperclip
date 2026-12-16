@@ -18,7 +18,7 @@ import { groupShop } from "./shop-groups.ts";
 import { MODEL } from "./extract.ts";
 import type { LinkedData, ResolveFn } from "./linked.ts";
 import { readImages, storedImageRefs } from "./images.ts";
-import { mergeCaptured, videoReader, type VideoReader, type VideoRef } from "./video.ts";
+import { expectedItemsFrom, mergeCaptured, videoReader, type VideoReader, type VideoRef } from "./video.ts";
 import { videoRetryBlock } from "./retry.ts";
 import { book, bookVideo, costDetail, limitsFromEnv, type Meter, meteredFetch, newMeter } from "./quota.ts";
 
@@ -243,7 +243,7 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   const reader: VideoReader = videoReader(video, env, fetchFn);
   const readVideo = async (via: "transcribe" | "vision") => {
     const before = reader.spent();
-    const v = await reader.read(via);
+    const v = await reader.read(via, { expectedItems: expectedItemsFrom((captured as { caption?: string } | undefined)?.caption) });
     bookVideo(meter, reader.spent() - before);
     await event(`video_${via}`, "via" in v, "via" in v ? v.ms : undefined, "via" in v
       ? { reader: v.reader, cost_usd: v.cost_usd, ...(via === "vision" && v.captured.ocr ? { ocr_preview: v.captured.ocr.slice(0, 500) } : {}), transcript_chars: v.captured.transcript?.length ?? 0, ocr_chars: v.captured.ocr?.length ?? 0 }

@@ -1,6 +1,6 @@
 // Run: node --experimental-strip-types video.test.ts  (fetch is mocked; no network)
 import assert from "node:assert/strict";
-import { allowedVideoUrl, mergeCaptured, videoReader, videoRefFrom } from "./video.ts";
+import { allowedVideoUrl, expectedItemsFrom, localReadThin, mergeCaptured, videoReader, videoRefFrom } from "./video.ts";
 
 const env = (o: Record<string, string>) => (k: string) => o[k];
 const V = "https://scontent-lax3-1.cdninstagram.com/v/reel.mp4?sig=1";
@@ -85,12 +85,13 @@ for (const [name, e, v, why] of [
   assert.ok(m.calls.some((u) => u.includes("models/gemini-3.5-flash-lite:")));
 }
 
+const PC_TEXT = Array.from({ length: 12 }, (_, i) => `${i + 1}. Sereni Tea number ${i + 1} by House`).join("\n");
 // Home PC first for the vision stage (HAN-204): free, falls back to Gemini when off, busy, slow, erroring or empty
 {
   const local = env({ ...{ OPENAI_API_KEY: "o", GEMINI_API_KEY: "g" }, LOCAL_VIDEO_URL: "https://pc.example.com/", LOCAL_VIDEO_TOKEN: "t", LINK_FETCH_VIDEO_LOCAL: "true" });
-  const ok = mock([[/pc\.example\.com\/read/, () => Response.json({ on_screen_text: "1. Sereni Tea" })]]);
+  const ok = mock([[/pc\.example\.com\/read/, () => Response.json({ on_screen_text: PC_TEXT })]]);
   const r = await videoReader(ref, local, ok.fn).read("vision");
-  assert.deepEqual("via" in r && r.captured, { transcript: undefined, ocr: "1. Sereni Tea" });
+  assert.deepEqual("via" in r && r.captured, { transcript: undefined, ocr: PC_TEXT });
   assert.equal("via" in r && r.cost_usd, 0);
   assert.equal(ok.calls.length, 1); // no download here, no Gemini
   for (const [name, route] of [["busy", () => new Response("busy", { status: 503 })], ["empty", () => Response.json({ on_screen_text: "" })], ["offline", () => { throw new Error("down"); }]] as const) {
@@ -101,6 +102,29 @@ for (const [name, e, v, why] of [
   const off = mock([[/cdninstagram/, mp4], [/generativelanguage/, () => gem({ on_screen_text: "cloud" })]]);
   await videoReader(ref, env({ GEMINI_API_KEY: "g", LOCAL_VIDEO_URL: "https://pc.example.com", LOCAL_VIDEO_TOKEN: "t" }), off.fn).read("vision");
   assert.ok(!off.calls.some((u) => u.includes("pc.example.com")), "flag off");
+}
+
+// Thin PC read (HAN-223): under 300 chars or fewer lines than the caption's list size goes on to Gemini; the PC text is kept if Gemini does no better
+{
+  const local = env({ ...{ OPENAI_API_KEY: "o", GEMINI_API_KEY: "g" }, LOCAL_VIDEO_URL: "https://pc.example.com/", LOCAL_VIDEO_TOKEN: "t", LINK_FETCH_VIDEO_LOCAL: "true" });
+  const thin = "Amouage Decision\nByredo Bal d'Afrique";
+  const full = Array.from({ length: 10 }, (_, i) => `${i + 1}. Fragrance number ${i + 1} by Some House`).join("\n");
+  assert.equal(expectedItemsFrom("10 Fragrances Every Man Needs"), 10);
+  assert.equal(expectedItemsFrom("a 50 ml bottle, 2025 picks"), undefined);
+  assert.ok(localReadThin(thin));
+  assert.ok(!localReadThin(full, 10));
+  assert.ok(localReadThin(full, 12));
+  const m = mock([[/pc\.example\.com/, () => Response.json({ on_screen_text: thin })], [/cdninstagram/, mp4], [/generativelanguage/, () => gem({ speech: "", on_screen_text: full })]]);
+  const r = await videoReader(ref, local, m.fn).read("vision", { expectedItems: 10 });
+  assert.equal("via" in r && r.reader, "gemini");
+  assert.equal("via" in r && r.captured.ocr, full);
+  const bad = mock([[/pc\.example\.com/, () => Response.json({ on_screen_text: thin })], [/cdninstagram/, mp4], [/generativelanguage/, () => new Response("x", { status: 500 })]]);
+  const k = await videoReader(ref, local, bad.fn).read("vision", { expectedItems: 10 });
+  assert.equal("via" in k && k.reader, "local");
+  const good = mock([[/pc\.example\.com/, () => Response.json({ on_screen_text: full })]]);
+  const g = await videoReader(ref, local, good.fn).read("vision", { expectedItems: 10 });
+  assert.equal("via" in g && g.reader, "local");
+  assert.equal(good.calls.length, 1);
 }
 
 // HAN-223: 180 s is readable by both stages and stays under the $0.10 cap

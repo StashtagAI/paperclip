@@ -55,6 +55,22 @@ export function videoRefFrom(item: Record<string, unknown> | undefined): VideoRe
   return { url: u.toString(), durationSec: Number.isFinite(d) && d > 0 ? d : undefined };
 }
 
+/** What the caption promises ("10 Fragrances ..."), so a thin home PC read can be judged and sent on to the cloud. */
+export interface VideoHint { expectedItems?: number }
+/** A list size announced in a caption or title: the first whole number from 3 to 30 that is not a unit ("500 ml", "50%"). */
+export function expectedItemsFrom(text: string | undefined): number | undefined {
+  for (const m of (text ?? "").matchAll(/(?<![\w.,$#@])(\d{1,2})(?![\w.,%]|\s*(?:ml|oz|k|%|mg|g|kg|cm|mm)\b)/gi)) {
+    const n = Number(m[1]);
+    if (n >= 3 && n <= 30) return n;
+  }
+  return undefined;
+}
+/** The PC's on-screen text is too thin to trust on its own: under 300 chars, or fewer lines than the caption's list size. */
+export function localReadThin(ocr: string | undefined, expected?: number): boolean {
+  const lines = (ocr ?? "").split(/\n+/).map((l) => l.trim()).filter(Boolean).length;
+  return (ocr ?? "").length < 300 || (expected != null && lines < expected);
+}
+
 export type VideoVia = "transcribe" | "vision";
 export interface VideoRead {
   via: VideoVia;
@@ -69,7 +85,7 @@ export type VideoSkip = { skipped: string; detail?: string };
 
 export interface VideoReader {
   /** null reason in `skipped` when the stage did not run or got nothing */
-  read(via: VideoVia): Promise<VideoRead | VideoSkip>;
+  read(via: VideoVia, hint?: VideoHint): Promise<VideoRead | VideoSkip>;
   /** USD spent so far, including failed attempts */
   spent(): number;
 }
@@ -103,7 +119,7 @@ const b64 = (b: Uint8Array) => {
 
 const VISION_PROMPT = `Transcribe this short video for a recommendation extractor. Reply with JSON only:
 {"speech": "<what is said, verbatim, in order>", "on_screen_text": "<all readable text shown in the video, in order>"}
-Copy words exactly. Do not summarize, translate, describe visuals or add anything that is not said or shown. Use "" when there is none.`;
+If the video shows a list or numbered items, write down every item, one per line, including each one's brand or maker when shown. Copy words exactly. Do not summarize, translate, describe visuals or add anything that is not said or shown. Use "" when there is none.`;
 
 const GEMINI = "https://generativelanguage.googleapis.com";
 
@@ -185,8 +201,18 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
     } catch { return null; }
   }
 
-  async function read(via: VideoVia): Promise<VideoRead | VideoSkip> {
+  let thinLocal: VideoRead | undefined;
+  /** A thin home PC read is kept as the fallback when the cloud reader then fails or reads less. */
+  async function read(via: VideoVia, hint?: VideoHint): Promise<VideoRead | VideoSkip> {
     const t0 = Date.now();
+    thinLocal = undefined;
+    const r = await readInner(via, hint, t0);
+    const l = thinLocal as VideoRead | undefined;
+    if (!l) return r;
+    return "via" in r && (r.captured.ocr?.length ?? 0) >= (l.captured.ocr?.length ?? 0) ? r : l;
+  }
+
+  async function readInner(via: VideoVia, hint: VideoHint | undefined, t0: number): Promise<VideoRead | VideoSkip> {
     if (off(env("LINK_FETCH_VIDEO")) || off(env("LINK_FETCH_ENABLED"))) return skip("disabled");
     if (!video || !allowedVideoUrl(video.url)) return skip("no_video");
     // Unknown duration is refused: the cap exists to bound spend, so it cannot be skipped by omitting the field.
@@ -194,7 +220,8 @@ export function videoReader(video: VideoRef | undefined, env: Env, fetchFn: type
     if (sec > VIDEO_LIMITS.maxSeconds) return skip("too_long");
     if (via === "vision") {
       const local = await readLocal(video.url, t0);
-      if (local) return local;
+      if (local && !localReadThin(local.captured.ocr, hint?.expectedItems)) return local;
+      thinLocal = local ?? undefined; // thin: ask the cloud reader, keep this if it does no better
     }
     const key = via === "transcribe" ? env("OPENAI_API_KEY")?.trim() : env("GEMINI_API_KEY")?.trim();
     if (!key) return skip("no_key");
