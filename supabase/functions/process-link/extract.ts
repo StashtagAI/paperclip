@@ -11,9 +11,13 @@ kind: eats=cafes/restaurants, travel=places to go plus travel hacks, tips and tr
 Rules: include only things actually named in the post text. recipes: ingredients and steps only if stated in the text or a linked_site. places: address only if stated in the text or a linked_site; never guess. Never output lat/lng. Otherwise description = the stated reason, short. "sources" says where each field you filled came from. If there is no list of recommendations, return items:[]. A Pinterest pin has a short "pin description" and often a "source page" (the article, recipe or shop page it links to) and <linked_site> data from that page: the page, not the pin description, usually holds the real content, so extract from both; a pin that only shows a picture with a generic title names nothing, so return items:[]. News, announcements, comparisons, ads and giveaway rules are not recommendation lists: return items:[] for them. Exception: if the post features one specific named venue or business with a stated address or location (e.g. a review or tag of a tea house, with its street address), return that single place as one item.`;
 
 /** Letter-only tokens, so quantities and fractions ("⅓ cup", "1/3 cup", "240–250 g") do not break matching. */
-const words = (s: string) => s.toLowerCase().match(/\p{L}+/gu) ?? [];
+// NFKC folds the "fancy font" letters captions use (𝙉𝙀𝙒, ｆｕｌｌｗｉｄｔｈ) into plain ones, so they match what the model writes.
+const words = (s: string) => s.normalize("NFKC").toLowerCase().match(/\p{L}+/gu) ?? [];
 
-const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const norm = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/** Words a model adds or swaps when it tidies a recipe line ("your rice" -> "the rice"). They can't make a line wrong. */
+const FILLER = new Set(["a", "an", "the", "your", "my", "and", "or", "of", "to", "in", "into", "on", "for", "with", "it", "then", "until"]);
 
 /** Words that vary between how a model names a venue and how the author writes its @handle. */
 const GENERIC = new Set(["the", "hotel", "restaurant", "cafe", "bar", "grill", "and"]);
@@ -28,7 +32,7 @@ function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData 
 }
 
 /** Drop anything the captured text or linked data cannot back up. A plausible-but-wrong item is worse than an empty one. */
-export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped?: string[]): Extraction {
+export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped?: string[], droppedLines?: { ingredients: number; steps: number }): Extraction {
   const capture = norm([c.caption, c.transcript, c.ocr, c.source].filter(Boolean).join(" "));
   const captureTight = capture.replaceAll(" ", "");
   const items = [];
@@ -53,11 +57,18 @@ export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped
       if (!g.description && match.description) { g.description = match.description; sources.description = "linked_site"; }
     }
     if (!match) {
-      // no linked page: recipe parts survive only if every word of every line is present in the capture (quantities ignored)
+      // No linked page: a recipe line survives only if each of its words is in the capture (quantities and filler words
+      // ignored). Ingredients stand alone, so the lines that pass are kept. Steps depend on each other, so one
+      // unbacked step drops them all rather than leave a silent gap.
       const have = new Set(words(capture));
+      const backed = (x: string) => { const w = words(x); return w.length > 0 && w.every((t) => have.has(t) || FILLER.has(t)); };
       for (const k of ["ingredients", "steps"] as const) {
         const l = it[k];
-        if (l?.length && l.every((x) => words(x).length > 0 && words(x).every((w) => have.has(w)))) { g[k] = l; sources[k] = "capture"; }
+        if (!l?.length) continue;
+        const ok = l.filter(backed);
+        const keep = k === "ingredients" ? ok : ok.length === l.length ? l : [];
+        if (droppedLines) droppedLines[k] += l.length - keep.length;
+        if (keep.length) { g[k] = keep; sources[k] = "capture"; }
       }
     }
     g.sources = sources;
@@ -114,7 +125,8 @@ export async function extract(
     throw new Error("bad_output");
   }
   const dropped: string[] = [];
-  const out = ground(raw, c, linked, dropped);
+  const droppedLines = { ingredients: 0, steps: 0 };
+  const out = ground(raw, c, linked, dropped, droppedLines);
   // names only, no captions; grounding drops are what explained the St. Moritz variation
   onEvent?.("extract", true, Date.now() - t0, {
     output_chars: text.length,
@@ -125,6 +137,7 @@ export async function extract(
     raw_items: raw.items.map((i) => i.name),
     kept_items: out.items.map((i) => i.name),
     dropped_by_grounding: dropped,
+    recipe_lines_dropped: droppedLines,
   });
   return out;
 }
