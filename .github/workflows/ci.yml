@@ -26,6 +26,8 @@ jobs:
       - run: node --experimental-strip-types supabase/functions/process-link/source-cache.test.ts
       # HAN-207: Retry analysis (retry_video), once per link; and the video stages it forces on.
       - run: node --experimental-strip-types supabase/functions/process-link/retry.test.ts
+      # HAN-204: a recipe with no details reads the video; a failed transcript still leaves the video model.
+      - run: node --experimental-strip-types supabase/functions/process-link/recipe-flow.test.ts
       - run: node --experimental-strip-types supabase/functions/process-link/video.test.ts
       # HAN-83: Google rating and hours for Eats items.
       - run: node --experimental-strip-types supabase/functions/place-details/test.ts
