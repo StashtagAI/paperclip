@@ -84,6 +84,8 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   const t00 = Date.now();
   // Best-effort stage log; never lets logging break processing.
   const event = async (stage: string, ok: boolean, ms: number | undefined, detail: Record<string, unknown> = {}) => {
+    // process_events go when the user deletes the link, so the outcome also goes to the function log.
+    if (stage === "final") console.log(`[process-link] final ${JSON.stringify({ link_id, ok, ms, ...detail })}`);
     try { await db.from("process_events").insert({ link_id, user_id: link.user_id, source: "function", stage, ok, ms, detail }); } catch { /* ignore */ }
   };
   const pending: Promise<void>[] = [];
@@ -250,7 +252,9 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   // (also reads on-screen text) only if the transcript gave no items. One download serves both. Plain fetch, not the
   // metered one: these hosts are priced here and booked with bookVideo.
   const reader: VideoReader = videoReader(video, env, fetchFn);
+  const videoTried = new Set<string>();
   const readVideo = async (via: "transcribe" | "vision") => {
+    videoTried.add(via);
     const before = reader.spent();
     const v = await reader.read(via);
     bookVideo(meter, reader.spent() - before);
@@ -308,12 +312,15 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
     const pdeps = { apiKey: env("ANTHROPIC_API_KEY")!, fetchFn: paidFetch, lookup: base === stubLookup ? base : cachedLookup(base, cache), search: sBase === stubSearch ? sBase : cachedSearch(sBase, sCache), linked: pinLinked, resolveFn, log: (m) => console.log(`[process-link] ${m}`), event: sink, deadline: t00 + 110_000 };
     let r: Result = hit ? { ok: true, extraction: hit.extraction, raw_content: { ...hit.raw_content } } : await processCaptured(link.url, captured, pdeps);
     // Caption (or transcript) named nothing, or named a recipe with no ingredients or steps (HAN-204): try the next,
-    // dearer video stage once, then re-extract. A retry has read both already.
+    // dearer video stage once, then re-extract. A transcript that failed or came back empty still leaves the video
+    // model, which hears the audio too and reads on-screen text. A retry has read both already.
     const thin = (x: Result) => x.ok && ("unsorted" in x || recipeLacksDetails(x.extraction));
     while (fetching && !hit && !retryVideo && r.ok && thin(r) && video) {
       const hasTranscript = !!(captured as { transcript?: string })?.transcript;
       const hasOcr = !!(captured as { ocr?: string })?.ocr;
-      if (hasOcr || !(await readVideo(hasTranscript ? "vision" : "transcribe"))) break;
+      const via = hasTranscript || videoTried.has("transcribe") ? "vision" : "transcribe";
+      if (hasOcr || videoTried.has(via)) break;
+      if (!(await readVideo(via))) continue;
       r = await processCaptured(link.url, captured, pdeps);
     }
     if (!r.ok) return await fail(errorCode(r.error).code);
