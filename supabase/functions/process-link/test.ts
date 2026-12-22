@@ -274,6 +274,25 @@ import { ground } from "./extract.ts";
   assert.deepEqual(dropped, ["Hotel Eden"]);
 }
 
+// HAN-88: spoken lists. A name the model reorders or tidies ("by", brand first) still grounds when its words sit
+// close together in the transcript; a brand misheard by speech-to-text grounds through the post's @handle.
+// Text is from real reels (DhIbxD4qKQQ, Dgp_9eHpNGz) that lost 9 of 15 and 3 of 5 items to grounding.
+{
+  const c = {
+    platform: "instagram", url: IG, caption: "@amouroud @xerjoff @sergelutens",
+    transcript: "Number two, Wet Stone by Amarud. It literally smells like a nice brisk walk after a solid rain on concrete. Number three, Ambre Sultan, Serge Lutens. " +
+      "Number eight, Ivory Route, Giorgioff. This is the spirit of adventure in a scent. Next up from Amouage, we have Elsewhere. " +
+      "Number thirteen, another Serge Lutens banger, Chergui.",
+  } as never;
+  const names = ["Wet Stone by Amouroud", "Ambre Sultan by Serge Lutens", "Ivory Route by Xerjoff", "Amouage Elsewhere", "Chergui by Serge Lutens",
+    // invented: brand stitched onto a name from another item, or a word not in the text at all
+    "Wet Stone by Serge Lutens", "Ambre Rouge by Serge Lutens", "Elsewhere"];
+  const ex = { kind: "shop" as const, category: "Beauty", list_scope: "Fragrances", tags: [], items: names.map((name) => ({ name, description: "" })) };
+  const dropped: string[] = [];
+  assert.deepEqual(ground(ex, c, [], dropped).items.map((i) => i.name), names.slice(0, 5).concat("Elsewhere"));
+  assert.deepEqual(dropped, ["Wet Stone by Serge Lutens", "Ambre Rouge by Serge Lutens"]);
+}
+
 // ---- merge into existing lists (HAN-7) ----
 import { findByName, nameKey, splitNew } from "./merge.ts";
 assert.equal(nameKey("  Sap  Sua "), "sap sua");
