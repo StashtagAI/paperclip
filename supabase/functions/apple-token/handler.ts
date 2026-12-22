@@ -5,6 +5,7 @@
 // Either way Apple must say the token belongs to the Apple account linked to the caller, so nobody can file a token
 // under someone else's account. The token is never sent back.
 import { appleConfig, appleRefreshToken } from "../_shared/apple.ts";
+import { ASSISTANT_TOKEN_ERROR, isAssistantToken } from "../_shared/assistant-token.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -34,6 +35,7 @@ export async function handle(req: Request, { db, env, fetchFn = fetch }: Deps): 
 
   // verify_jwt also accepts the anon key, so resolve the actual user from the token.
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (isAssistantToken(token)) return json({ error: ASSISTANT_TOKEN_ERROR }, 403);
   const { data: auth } = await db.auth.getUser(token);
   const user = auth?.user;
   if (!user?.id) return json({ error: "not signed in" }, 401);
