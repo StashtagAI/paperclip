@@ -10,6 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { announce } from '@/lib/announce';
 import { MIN_PASSWORD_LENGTH, RESEND_COOLDOWN_SECONDS, resetSentMessage } from '@/lib/password-reset';
+import { isPwnedPassword, PWNED_PASSWORD_MESSAGE } from '@/lib/pwned-password';
 import { retryAfterSeconds, sendLinkErrorMessage, signInErrorMessage, waitPhrase } from '@/lib/rate-limit';
 import { socialErrorMessage, type SocialProvider } from '@/lib/sign-in-providers';
 import { continueWith } from '@/lib/social-auth';
@@ -77,6 +78,10 @@ export default function SignIn() {
     setBusy(true);
     setError(null);
     setNotice(null);
+    if (await isPwnedPassword(password)) {
+      setBusy(false);
+      return fail(PWNED_PASSWORD_MESSAGE);
+    }
     const { data, error } = await supabase.auth.signUp({
       email: address,
       password,

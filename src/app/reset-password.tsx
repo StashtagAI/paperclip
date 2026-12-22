@@ -10,6 +10,7 @@ import { Spacing } from '@/constants/theme';
 import { announce } from '@/lib/announce';
 import { endRecovery, useAuth } from '@/lib/auth';
 import { MIN_PASSWORD_LENGTH, newPasswordError } from '@/lib/password-reset';
+import { isPwnedPassword, PWNED_PASSWORD_MESSAGE } from '@/lib/pwned-password';
 import { supabase } from '@/lib/supabase';
 
 /**
@@ -34,6 +35,10 @@ export default function ResetPassword() {
     if (invalid) return fail(invalid);
     setBusy(true);
     setError(null);
+    if (await isPwnedPassword(password)) {
+      setBusy(false);
+      return fail(PWNED_PASSWORD_MESSAGE);
+    }
     const { error } = await supabase.auth.updateUser({ password });
     if (error) {
       setBusy(false);
