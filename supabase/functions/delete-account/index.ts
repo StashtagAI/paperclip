@@ -4,6 +4,7 @@
 // Uses the service role, which never leaves the server. Safe to retry: each step only deletes what is left.
 import { createClient } from "@supabase/supabase-js";
 import { revokeStoredAppleTokens } from "../_shared/apple.ts";
+import { ASSISTANT_TOKEN_ERROR, isAssistantToken } from "../_shared/assistant-token.ts";
 
 declare const Deno: { env: { get(k: string): string | undefined }; serve(h: (r: Request) => Promise<Response>): void };
 
@@ -38,6 +39,7 @@ Deno.serve(async (req) => {
   });
   // verify_jwt also accepts the anon key, so resolve the actual user from the token.
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (isAssistantToken(token)) return json({ error: ASSISTANT_TOKEN_ERROR }, 403);
   const { data: auth } = await db.auth.getUser(token);
   const userId = auth?.user?.id;
   if (!userId) return json({ error: "not signed in" }, 401);

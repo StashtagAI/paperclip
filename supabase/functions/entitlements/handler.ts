@@ -7,6 +7,8 @@
 // Secrets: REVENUECAT_SECRET_KEY, REVENUECAT_WEBHOOK_SECRET, optional REVENUECAT_ALLOW_SANDBOX=true (TestFlight testing).
 // Deploy with --no-verify-jwt: the webhook has no Supabase session, so this checks both kinds of caller itself.
 
+import { ASSISTANT_TOKEN_ERROR, isAssistantToken } from "../_shared/assistant-token.ts";
+
 // deno-lint-ignore no-explicit-any
 type Db = any;
 export type Deps = { db: Db; env: (k: string) => string | undefined; fetchFn?: typeof fetch; now?: () => number };
@@ -113,6 +115,7 @@ export async function handle(req: Request, deps: Deps): Promise<Response> {
     return json({ synced: ids.length });
   }
 
+  if (isAssistantToken(token)) return json({ error: ASSISTANT_TOKEN_ERROR }, 403);
   // verify_jwt is off for this function, and would accept the anon key anyway: resolve the actual user.
   const { data: auth } = token ? await deps.db.auth.getUser(token) : { data: null };
   const user = auth?.user;
