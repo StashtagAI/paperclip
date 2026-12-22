@@ -23,6 +23,37 @@ const FILLER = new Set(["a", "an", "the", "your", "my", "and", "or", "of", "to",
 const GENERIC = new Set(["the", "hotel", "restaurant", "cafe", "bar", "grill", "and"]);
 const distinctive = (n: string) => n.split(" ").filter((w) => !GENERIC.has(w)).join("");
 
+/** Joining words a model adds when it tidies a spoken name ("Wet Stone by Amouroud", "Amouage Elsewhere"). */
+const NAME_FILLER = new Set(["by", "from", "the", "a", "an", "and", "of"]);
+/** How far apart, in words, the parts of a reordered name may be in the capture. Keeps names from being stitched across items. */
+const NAME_SPAN = 15;
+
+/**
+ * The name's words all occur close together in the capture, in any order: "Amouage Elsewhere" in
+ * "from Amouage, we have Elsewhere". A word found only in an @handle ("@amouroud") counts wherever it is,
+ * because a model spells a brand from its handle when the transcript mishears it ("Amarud"). A word that is
+ * also said or written in the text must sit in the window, so a brand can't be moved onto another item.
+ */
+function wordsNear(n: string, plain: string[], handles: string): boolean {
+  const need = n.split(" ").filter((w) => w.length > 1 && !NAME_FILLER.has(w));
+  const near = need.filter((w) => !(w.length >= 4 && handles.includes(w) && !plain.includes(w)));
+  if (need.length < 2 || near.length === 0) return false;
+  // smallest window of capture words that holds every word in `near`
+  const want = new Set(near);
+  const count = new Map<string, number>();
+  let have = 0, best = Infinity;
+  for (let lo = 0, hi = 0; hi < plain.length; hi++) {
+    const t = plain[hi];
+    if (want.has(t)) { count.set(t, (count.get(t) ?? 0) + 1); if (count.get(t) === 1) have++; }
+    while (have === want.size) {
+      best = Math.min(best, hi - lo + 1);
+      const u = plain[lo++];
+      if (want.has(u)) { count.set(u, count.get(u)! - 1); if (count.get(u) === 0) have--; }
+    }
+  }
+  return best <= NAME_SPAN;
+}
+
 /** Linked-site entity for an item: exact name, or (recipes) the page title contains every word of the item name, e.g. "Healthy Pumpkin Truffles (dairy-free)". */
 function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData | undefined {
   const exact = linked.find((l) => l.name && norm(l.name) === n);
@@ -35,13 +66,16 @@ function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData 
 export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped?: string[], droppedLines?: { ingredients: number; steps: number }): Extraction {
   const capture = norm([c.caption, c.transcript, c.ocr, c.source].filter(Boolean).join(" "));
   const captureTight = capture.replaceAll(" ", "");
+  const raw = [c.caption, c.transcript, c.ocr, c.source].filter(Boolean).join(" ");
+  const handles = (raw.match(/@[\w.]+/g) ?? []).map((h) => norm(h).replaceAll(" ", "")).join(" ");
+  const plain = norm(raw.replace(/@[\w.]+/g, " ")).split(" ");
   const items = [];
   for (const it of ex.items) {
     const n = norm(it.name);
     const match = linkedMatch(n, ex.kind, linked);
     // @handles ("@badruttspalace") have no spaces, so also compare with spaces removed
     const d = distinctive(n);
-    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", "")) || (d.length >= 6 && captureTight.includes(d));
+    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", "")) || (d.length >= 6 && captureTight.includes(d)) || wordsNear(n, plain, handles);
     if (!n || (!inCapture && !match)) { dropped?.push(it.name); continue; }
     const g = { name: it.name, description: it.description } as typeof it;
     const sources: Record<string, "capture" | "linked_site" | "search" | "places_lookup"> = {};
