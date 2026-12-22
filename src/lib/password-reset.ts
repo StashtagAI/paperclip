@@ -1,5 +1,9 @@
-/** Supabase's default minimum; sign-up and the new-password screen both check it before calling the server. */
-export const MIN_PASSWORD_LENGTH = 6;
+/**
+ * Matches the project's Auth setting (Sign In / Providers → Email → Minimum password length); sign-up and the
+ * new-password screen both check it before calling the server. Change both together. Sign-in doesn't check it, so
+ * accounts made under the old minimum of 6 still work (HAN-67).
+ */
+export const MIN_PASSWORD_LENGTH = 12;
 
 /** Supabase lets one address request a reset email about once a minute; the "Send again" button waits the same. */
 export const RESEND_COOLDOWN_SECONDS = 60;
