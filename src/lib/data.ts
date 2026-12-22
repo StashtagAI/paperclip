@@ -166,17 +166,10 @@ type CategoryQueryRow = CategoryRow & {
   lists: (ListRow & { items: Pick<ItemRow, 'done_at' | 'favorited_at'>[] })[];
 };
 
-/** Categories > lists (with item, done and favorite counts) under one kind, e.g. Eats > Restaurants > Denver. */
-export async function fetchKind(kind: Kind): Promise<KindCategory[]> {
-  const { data, error } = await supabase
-    .from('categories')
-    .select('id, kind, name, lists(id, category_id, name, tags, items(done_at, favorited_at))')
-    .eq('kind', kind)
-    .order('name')
-    .order('name', { referencedTable: 'lists' })
-    .returns<CategoryQueryRow[]>();
-  if (error) throw error;
-  return data.map(({ lists, ...category }) => ({
+const KIND_TREE_COLUMNS = 'id, kind, name, lists(id, category_id, name, tags, items(done_at, favorited_at))';
+
+function withCounts({ lists, ...category }: CategoryQueryRow): KindCategory {
+  return {
     ...category,
     lists: lists.map(({ items, ...list }) => ({
       ...list,
@@ -184,7 +177,20 @@ export async function fetchKind(kind: Kind): Promise<KindCategory[]> {
       doneCount: items.filter((i) => i.done_at).length,
       favoriteCount: items.filter((i) => i.favorited_at).length,
     })),
-  }));
+  };
+}
+
+/** Categories > lists (with item, done and favorite counts) under one kind, e.g. Eats > Restaurants > Denver. */
+export async function fetchKind(kind: Kind): Promise<KindCategory[]> {
+  const { data, error } = await supabase
+    .from('categories')
+    .select(KIND_TREE_COLUMNS)
+    .eq('kind', kind)
+    .order('name')
+    .order('name', { referencedTable: 'lists' })
+    .returns<CategoryQueryRow[]>();
+  if (error) throw error;
+  return data.map(withCounts);
 }
 
 export async function fetchList(listId: string): Promise<ListDetail> {
@@ -868,6 +874,61 @@ export async function markSharesSeen(tokens: string[]): Promise<void> {
   if (!tokens.length) return;
   const { error } = await supabase.rpc('mark_shares_seen', { p_tokens: tokens });
   if (error) throw error;
+}
+
+/** Every category with its lists and counts, across all kinds: the desktop sidebar (HAN-15). */
+export async function fetchLibrary(): Promise<KindCategory[]> {
+  const { data, error } = await supabase
+    .from('categories')
+    .select(KIND_TREE_COLUMNS)
+    .order('kind')
+    .order('name')
+    .order('name', { referencedTable: 'lists' })
+    .returns<CategoryQueryRow[]>();
+  if (error) throw error;
+  return data.map(withCounts);
+}
+
+/** An item as shown in the desktop table and detail pane. */
+export type LibraryItem = ItemRow & {
+  created_at: string;
+  list: Pick<ListRow, 'id' | 'name' | 'tags'> & { category: CategoryRow };
+  link: Pick<LinkRow, 'id' | 'url' | 'platform' | 'tags'> | null;
+};
+
+/** What the desktop table shows: everything, one kind, one category or one list. */
+export type LibraryScope =
+  | { type: 'all' }
+  | { type: 'kind'; kind: Kind }
+  | { type: 'category'; categoryId: string }
+  | { type: 'list'; listId: string };
+
+const LIBRARY_ITEM_COLUMNS =
+  '*, list:lists!inner(id, name, tags, category:categories!inner(id, kind, name)), link:links!items_link_id_fkey(id, url, platform, tags)';
+
+/** Items in a scope, newest first, optionally narrowed by the same search as Home. */
+export async function fetchLibraryItems(scope: LibraryScope, query = '', limit = 500): Promise<LibraryItem[]> {
+  let request = supabase.from('items').select(LIBRARY_ITEM_COLUMNS);
+  if (scope.type === 'kind') request = request.eq('list.category.kind', scope.kind);
+  if (scope.type === 'category') request = request.eq('list.category_id', scope.categoryId);
+  if (scope.type === 'list') request = request.eq('list_id', scope.listId);
+  const filter = itemSearchFilter(query);
+  if (filter) request = request.or(filter);
+  const { data, error } = await request
+    .order('created_at', { ascending: false })
+    .limit(limit)
+    .returns<LibraryItem[]>();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteItems(itemIds: string[]): Promise<void> {
+  if (!itemIds.length) return;
+  const photos = await supabase.from('item_photos').select('path').in('item_id', itemIds);
+  if (photos.error) throw photos.error;
+  const { error } = await supabase.from('items').delete().in('id', itemIds);
+  if (error) throw error;
+  await removePhotoFiles(photos.data.map((p) => p.path as string));
 }
 
 export async function rateLink(linkId: string, rating: 'up' | 'down', reason?: FeedbackReason): Promise<void> {

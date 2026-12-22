@@ -1,11 +1,12 @@
 import { router, useFocusEffect, usePathname } from 'expo-router';
 import { SymbolView } from 'expo-symbols';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { ActivityIndicator, BackHandler, Keyboard, Platform, Pressable, RefreshControl, StyleSheet, useWindowDimensions, View } from 'react-native';
 
 import { Button } from '@/components/button';
 import { HomePicks } from '@/components/home-picks';
 import { KindTile } from '@/components/kind-tile';
+import { DESKTOP_MIN_WIDTH, DesktopLibrary } from '@/components/library/desktop-library';
 import { PinMark } from '@/components/pin-mark';
 import { RowLink } from '@/components/row-link';
 import { Screen } from '@/components/screen';
@@ -59,11 +60,17 @@ function gridRows(columns: number): Kind[][] {
  */
 const RECENT_COUNT = 5;
 
+/** Home: the phone layout, or on a desktop-width browser the browse & organize layout (HAN-15). */
+export default function HomeRoute() {
+  const { width } = useWindowDimensions();
+  return Platform.OS === 'web' && width >= DESKTOP_MIN_WIDTH ? <DesktopLibrary /> : <HomeScreen />;
+}
+
 /**
  * Home ("Home screen.pdf"): header + search, the six kinds, picks from the stash (Tonight / Near you / Try this week,
  * HAN-48), and recently stashed items.
  */
-export default function HomeScreen() {
+function HomeScreen() {
   const recent = useAsync(() => Promise.all([fetchHomeItems(), fetchInFlightLinks()]), []);
   const [query, setQuery] = useState('');
   const [now, setNow] = useState(() => new Date());
