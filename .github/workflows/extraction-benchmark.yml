@@ -24,7 +24,10 @@ jobs:
       - name: Run benchmark (3 runs, gate on the worst)
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-        run: node --experimental-strip-types supabase/functions/process-link/benchmark-run.ts --runs 3 --out /tmp/benchmark.json | tee /tmp/benchmark.txt
+        # pipefail: without it tee's exit 0 hides a failed gate
+        run: |
+          set -o pipefail
+          node --experimental-strip-types supabase/functions/process-link/benchmark-run.ts --runs 3 --out /tmp/benchmark.json | tee /tmp/benchmark.txt
       - if: always()
         run: |
           { echo '### Extraction benchmark'; echo '```'; tail -n 40 /tmp/benchmark.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
