@@ -1,4 +1,5 @@
 import { buyLinks, config, instacartBody, parseInstacart, type Env } from "./links.ts";
+import { ASSISTANT_TOKEN_ERROR, isAssistantToken } from "../_shared/assistant-token.ts";
 
 // deno-lint-ignore no-explicit-any
 type Db = any;
@@ -22,6 +23,7 @@ export async function handle(req: Request, { db, env, fetchFn = fetch }: Deps): 
 
   // verify_jwt also accepts the anon key, so resolve the actual user from the token.
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (isAssistantToken(token)) return json({ error: ASSISTANT_TOKEN_ERROR }, 403);
   const { data: auth } = await db.auth.getUser(token);
   const userId: string | undefined = auth?.user?.id;
   if (!userId) return json({ error: "not signed in" }, 401);
