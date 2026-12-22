@@ -10,20 +10,22 @@ npx serve dist     # or: python3 -m http.server -d dist 8787
 ```
 
 All copy and links are in the raw HTML. There is no client framework. One inline script moves Google Play first for
-Android visitors and submits the waitlist form inline, and the page works the same without it.
+Android visitors, submits the waitlist form inline and opens the phone menu; a one-line `<head>` script collapses that
+menu before first paint. Without JavaScript the page works the same and the nav links simply stay on show.
 
 ## Where things live
 
 | File | What |
 | --- | --- |
 | `site.config.json` | **The only place to edit** the canonical domain, contact email, store links and waitlist function URL. `contactEmail` also fills the `[PRIVACY EMAIL]` / `[CONTACT EMAIL]` placeholders in `../legal/*.md`, and `npm run check` fails if one is left |
-| `src/content.mjs` | All copy: hero, how it works, features, FAQ. The page, JSON-LD and `llms.txt` are generated from it |
+| `src/content.mjs` | All copy: nav, hero, how it works, features, comparison table, plans, FAQ. The page, JSON-LD and `llms.txt` are generated from it, so a translation is one more copy of this file |
 | `src/styles.css`, `src/platform.js` | Inlined into each page at build time, with CSP hashes computed by the build |
 | `build.mjs` | Writes `dist/`: home page, `/privacy/`, `/terms/`, `/data-deletion/`, `/support/` (from `../legal/*.md`), `/p/` and `/s/` (shared links, see below), `404.html`, `robots.txt`, `sitemap.xml`, `llms.txt`, `llms-full.txt`, and while the waitlist is open `/waitlist/thanks/` and `/waitlist/try-again/` (noindex, not in the sitemap) |
-| `check.mjs` | Fails the build if the page and the FAQ JSON-LD drift apart, a store link doesn't match the config, a page has more than one `h1`, `robots.txt` stops allowing an AI crawler, a colour pair drops below WCAG AA contrast, or a category name (copy, hero screenshot or its alt text) no longer matches the app's `KIND_LABELS` |
-| `public/` | Copied as-is: icons, OG image, hero screenshots, `_headers` |
+| `check.mjs` | Fails the build if the page and the FAQ JSON-LD drift apart, a store link doesn't match the config, a page has more than one `h1`, `robots.txt` stops allowing an AI crawler, a colour pair (including the section tints) drops below WCAG AA contrast, a category name no longer matches the app's `KIND_LABELS`, a screenshot lacks alt text, a size or its files, the comparison table loses its caption or headers, or a price appears before Premium is on sale |
+| `public/` | Copied as-is: icons, OG image, app screenshots (`assets/shots/`), `_headers` |
 | `og/og.html` | Source for `public/assets/og.png` (1200×630) |
-| `og/home.html` | Source for the hero screenshots `public/assets/home-{light,dark}.webp` and `home-light.png` |
+| `og/app-shots/` | Captures the app screenshots from the app's real web build, with sample data (see below) |
+| `og/shots.mjs` | Turns those PNGs into `public/assets/shots/<name>-<light\|dark>-<300\|600>.<avif\|webp>` |
 
 ## When the store listings go live
 
@@ -175,7 +177,22 @@ harmless.
   `FAQPage` that matches the visible FAQ exactly.
 - To re-render the OG image after a copy change:
   `npx playwright screenshot --viewport-size=1200,630 "file://$PWD/og/og.html" public/assets/og.png`
-- When the app renames a category, update `categories` and `heroAlt` in `src/content.mjs`, add the old name to
-  `retiredCategories`, edit `og/home.html`, and re-render the hero screenshots: open `og/home.html` in Playwright at
-  295×640 with `deviceScaleFactor: 2`, once with `colorScheme: 'light'` and once with `'dark'`, and save as WebP
-  (quality 82), plus a palette PNG of the light one as the `<img>` fallback.
+- When the app renames a category, update `categories` in `src/content.mjs`, add the old name to
+  `retiredCategories`, and re-capture the screenshots (below) and their `alt` text.
+
+## App screenshots (HAN-196)
+
+The hero and feature images are real screens from the app's own web build, filled with invented sample data, at
+390×844 (2×), light and dark. `og/app-shots/capture.cjs` serves the export and answers its Supabase calls from
+`og/app-shots/fixtures.cjs`, so nothing touches a real database or account. To re-capture after a UI change:
+
+```bash
+# from the repo root: export the app against the fake backend the script intercepts
+EXPO_PUBLIC_SUPABASE_URL=https://mock.supabase.co EXPO_PUBLIC_SUPABASE_ANON_KEY=mock-anon-key \
+  npx expo export --platform web --output-dir /tmp/stashtag-web
+# with Playwright and sharp installed anywhere (they are not site dependencies):
+PLAYWRIGHT=/path/to/node_modules/playwright node landing/og/app-shots/capture.cjs /tmp/stashtag-web /tmp/stashtag-shots
+SHARP=/path/to/node_modules/sharp node landing/og/shots.mjs /tmp/stashtag-shots
+```
+
+Then check each image against its `alt` in `src/content.mjs` (`hero` and `features`), and re-render the OG image.

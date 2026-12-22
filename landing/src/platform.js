@@ -6,6 +6,26 @@
   var ios = !android && (/iphone|ipad|ipod/i.test(navigator.userAgent) ||
     (/macintosh/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1));
 
+  // Phone menu (HAN-196): the <head> script collapses it; this opens and closes it. Escape or following a link closes
+  // it, and Escape hands focus back to the button.
+  var toggle = document.querySelector('.nav-toggle');
+  var header = document.querySelector('.site-header');
+  var setMenu = function (open) {
+    toggle.setAttribute('aria-expanded', String(open));
+    header.classList.toggle('nav-open', open);
+  };
+  if (toggle && header) {
+    toggle.addEventListener('click', function () { setMenu(toggle.getAttribute('aria-expanded') !== 'true'); });
+    header.addEventListener('keydown', function (event) {
+      if (event.key !== 'Escape' || toggle.getAttribute('aria-expanded') !== 'true') return;
+      setMenu(false);
+      toggle.focus();
+    });
+    document.getElementById('nav-links').addEventListener('click', function (event) {
+      if (event.target.closest('a')) setMenu(false);
+    });
+  }
+
   // Android visitors see Google Play first. The HTML already lists the App Store first, which suits iPhone and
   // desktop. Moves the DOM node (not CSS order) so the reading and focus order match what is on screen.
   if (android) {
