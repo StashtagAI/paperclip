@@ -15,6 +15,7 @@ import { claimBlock, errorCode, UNCLAIMABLE } from "./errors.ts";
 import { findByName, splitNew } from "./merge.ts";
 import { groupRecipes, recipeLacksDetails } from "./recipe-groups.ts";
 import { groupShop } from "./shop-groups.ts";
+import { ASSISTANT_TOKEN_ERROR, isAssistantToken } from "../_shared/assistant-token.ts";
 import { MODEL } from "./extract.ts";
 import type { LinkedData, ResolveFn } from "./linked.ts";
 import { readImages, storedImageRefs } from "./images.ts";
@@ -78,6 +79,7 @@ async function handleRun(req: Request, { db, env, fetchFn = fetch, resolveFn }: 
   // The app calls this directly with the user's session (HAN-7). verify_jwt only proves the token is valid (the anon
   // key is too), so check that the caller owns the link before spending model/lookup calls or touching its rows.
   const token = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (isAssistantToken(token)) return json({ error: ASSISTANT_TOKEN_ERROR }, 403);
   const { data: auth } = await db.auth.getUser(token);
   if (!auth?.user || auth.user.id !== link.user_id) return json({ error: "link not found" }, 404);
 
