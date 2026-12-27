@@ -23,6 +23,26 @@ const FILLER = new Set(["a", "an", "the", "your", "my", "and", "or", "of", "to",
 const GENERIC = new Set(["the", "hotel", "restaurant", "cafe", "bar", "grill", "and"]);
 const distinctive = (n: string) => n.split(" ").filter((w) => !GENERIC.has(w)).join("");
 
+/** Words a model adds when it joins a product to its brand ("Bijou Zaffron from Ormonde Jayne" -> "Ormonde Jayne Bijou Zaffron"). */
+const JOIN = new Set(["by", "from", "of", "the", "a", "an", "and", "x", "s"]);
+// "Quesabirria Taco Recipe" -> "Quesabirria Tacos"
+const stem = (w: string) => (w.length > 3 && w.endsWith("s") ? w.slice(0, -1) : w);
+
+/** Every word of a multi-word name is in the capture, in any order, within a short span. Words spread across a long
+ * caption don't count, so this can't assemble a name the post never says. */
+function nearby(n: string, tokens: string[]): boolean {
+  const want = new Set(n.split(" ").filter((w) => !JOIN.has(w)).map(stem));
+  if (want.size < 2) return false;
+  const span = want.size * 2 + 2;
+  for (let i = 0; i < tokens.length; i++) {
+    if (!want.has(tokens[i])) continue;
+    const seen = new Set<string>();
+    for (let j = i; j < Math.min(tokens.length, i + span); j++) if (want.has(tokens[j])) seen.add(tokens[j]);
+    if (seen.size === want.size) return true;
+  }
+  return false;
+}
+
 /** Linked-site entity for an item: exact name, or (recipes) the page title contains every word of the item name, e.g. "Healthy Pumpkin Truffles (dairy-free)". */
 function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData | undefined {
   const exact = linked.find((l) => l.name && norm(l.name) === n);
@@ -35,13 +55,14 @@ function linkedMatch(n: string, kind: string, linked: LinkedData[]): LinkedData 
 export function ground(ex: Extraction, c: Content, linked: LinkedData[], dropped?: string[], droppedLines?: { ingredients: number; steps: number }): Extraction {
   const capture = norm([c.caption, c.transcript, c.ocr, c.source].filter(Boolean).join(" "));
   const captureTight = capture.replaceAll(" ", "");
+  const tokens = capture.split(" ").map(stem);
   const items = [];
   for (const it of ex.items) {
     const n = norm(it.name);
     const match = linkedMatch(n, ex.kind, linked);
     // @handles ("@badruttspalace") have no spaces, so also compare with spaces removed
     const d = distinctive(n);
-    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", "")) || (d.length >= 6 && captureTight.includes(d));
+    const inCapture = capture.includes(n) || captureTight.includes(n.replaceAll(" ", "")) || (d.length >= 6 && captureTight.includes(d)) || nearby(n, tokens);
     if (!n || (!inCapture && !match)) { dropped?.push(it.name); continue; }
     const g = { name: it.name, description: it.description } as typeof it;
     const sources: Record<string, "capture" | "linked_site" | "search" | "places_lookup"> = {};
